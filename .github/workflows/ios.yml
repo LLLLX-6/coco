@@ -1,0 +1,25 @@
+name: Coco iPhone
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+      - name: Test and build iPhone IPA
+        run: bash tools/build_ios.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Coco-iPhone
+          path: build/ipa/Coco-unsigned.ipa*
+          if-no-files-found: error
+          retention-days: 7

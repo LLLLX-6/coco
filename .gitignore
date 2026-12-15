@@ -1,0 +1,11 @@
+.dart_tool/
+.flutter-plugins*
+build/
+.idea/
+*.iml
+.DS_Store
+*.p12
+*.p8
+*.mobileprovision
+*.ipa
+.env*

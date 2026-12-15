@@ -1,0 +1,4 @@
+*.sh text eol=lf
+*.png binary
+*.yml text eol=lf
+*.yaml text eol=lf
