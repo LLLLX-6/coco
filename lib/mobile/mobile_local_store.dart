@@ -140,6 +140,40 @@ class MobileLocalStore implements CloudReplica {
       (await _meta.record('revision').get(db) as num?)?.toInt() ?? 0;
   Future<String?> get lastSyncAt async =>
       (await _meta.record('lastSyncAt').get(db))?.toString();
+  Future<Map<String, String>> rhythm() async {
+    final saved = await _meta.record('rhythm').get(db);
+    return saved is Map
+        ? Map<String, String>.from(saved)
+        : {
+            '高效时段': '19:30–22:00',
+            '作息底线': '23:30 后不排高强度学习',
+            '默认缓冲': '任务间留 10–15 分钟，饭后留 30 分钟',
+          };
+  }
+
+  Future<void> saveRhythm(Map<String, String> values) =>
+      _meta.record('rhythm').put(db, values);
+  Future<List<Map<String, dynamic>>> focusLog() async {
+    final saved = await _meta.record('focusLog').get(db);
+    return [
+      if (saved is List)
+        for (final e in saved) Map<String, dynamic>.from(e as Map),
+    ];
+  }
+
+  Future<void> logFocus(int minutes) async {
+    final rows = await focusLog();
+    await _meta.record('focusLog').put(db, [
+      {
+        'minutes': minutes,
+        'start': DateTime.now()
+            .subtract(Duration(minutes: minutes))
+            .toIso8601String(),
+      },
+      ...rows.take(499),
+    ]);
+  }
+
   Future<String> get themeModeName async =>
       (await _meta.record('themeMode').get(db))?.toString() ?? 'system';
 
@@ -220,13 +254,26 @@ class MobileLocalStore implements CloudReplica {
         .toList();
   }
 
-  Future<void> saveAssistantRows(List<AssistantRow> rows) async {
+  Future<List<AssistantRow>> saveAssistantRows(
+    List<AssistantRow> rows, {
+    void Function(List<Map<String, dynamic>>)? validate,
+  }) async {
+    final inverse = <AssistantRow>[];
     final now = DateTime.now().toUtc().toIso8601String();
     await db.transaction((txn) async {
+      if (validate != null) {
+        final snapshot = await _records.find(
+          txn,
+          finder: Finder(filter: Filter.equals('entity', 'schedule')),
+        );
+        validate(
+          snapshot.map((s) => Map<String, dynamic>.from(s.value)).toList(),
+        );
+      }
       for (final row in rows) {
         final id = row.id ?? _randomId();
         final record = _records.record('${row.entity}:$id');
-        if (row.expected != null) {
+        if (row.id != null) {
           final old = await record.get(txn);
           if (jsonEncode(old?['payload']) != jsonEncode(row.expected)) {
             throw StateError('日程已修改，请重新排期');
@@ -237,16 +284,27 @@ class MobileLocalStore implements CloudReplica {
           'syncId': id,
           'payload': row.payload,
         };
-        await record.put(txn, {...data, 'localUpdatedAt': now});
+        inverse.add((
+          entity: row.entity,
+          id: id,
+          expected: row.payload.isEmpty ? null : row.payload,
+          payload: row.expected ?? <String, dynamic>{},
+        ));
+        if (row.payload.isEmpty) {
+          await record.delete(txn);
+        } else {
+          await record.put(txn, {...data, 'localUpdatedAt': now});
+        }
         final mutationId = _randomId();
         await _mutations.record(mutationId).put(txn, {
           ...data,
           'mutationId': mutationId,
-          'op': 'upsert',
+          'op': row.payload.isEmpty ? 'delete' : 'upsert',
           'createdAt': now,
         });
       }
     });
+    return inverse;
   }
 
   Future<void> upsert(

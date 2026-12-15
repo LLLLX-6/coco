@@ -1,3 +1,5 @@
+import '../features/ai_agent/workflow.dart';
+
 import 'package:flutter/cupertino.dart'
     show CupertinoSlidingSegmentedControl, CupertinoPageRoute;
 
@@ -497,6 +499,17 @@ class _MobileShellState extends State<MobileShell> {
 
   @override
   Widget build(BuildContext context) {
+    widget.controller.navigate = (v) {
+      if (mounted) setState(() => index = v);
+    };
+    widget.controller.perspective = switch (index) {
+      1 =>
+        '日历 ${DateFormat("yyyy-MM-dd").format(widget.controller.viewedDate)}',
+      4 => '日记',
+      5 => '收集箱',
+      3 => '健身',
+      _ => '今日',
+    };
     final pages = [
       MobileTodayPage(
         controller: widget.controller,
@@ -1240,6 +1253,9 @@ class _ScheduleTabState extends State<_ScheduleTab> {
 
   void selectDate(DateTime date) => setState(() {
     selected = dayStart(date);
+    widget.controller.viewedDate = selected;
+    widget.controller.perspective =
+        '日历 ${DateFormat("yyyy-MM-dd").format(selected)}';
     history = false;
     listMode = false;
   });
@@ -1686,28 +1702,75 @@ class MobileScheduleWeekStrip extends StatelessWidget {
   }
 }
 
-class _AssistantTab extends StatefulWidget {
-  const _AssistantTab({
-    super.key,
-    required this.controller,
-    this.inbox,
-    this.prompt,
-  });
+class _ConversationPage extends StatefulWidget {
+  const _ConversationPage({required this.controller, this.inbox, this.prompt});
   final String? inbox, prompt;
   final MobileSyncController controller;
   @override
-  State<_AssistantTab> createState() => _AssistantTabState();
+  State<_ConversationPage> createState() => _ConversationPageState();
 }
 
-class _AssistantTabState extends State<_AssistantTab> {
+class _ConversationPageState extends State<_ConversationPage> {
   final input = TextEditingController();
   final scrollController = ScrollController();
   final messages = <({bool user, String text})>[];
   MobileAgentProposal? proposal;
   Set<int> selected = {};
   bool busy = false;
+  String? failure;
   bool showEarlierMessages = false;
   String sessionId = '';
+
+  AgentTrace? trace;
+  String? suggestion;
+  late String view = widget.controller.perspective;
+  Future<void> applyAction() async {
+    if (busy || proposal == null) return;
+    final c = widget.controller, data = proposal!.extra;
+    try {
+      if (data['tool'] == 'propose_diary_draft') {
+        final before = c.undoId;
+        await confirm();
+        if (mounted && before != c.undoId) {
+          final records = await c.records('journal');
+          final record = records
+              .where(
+                (e) => e['payload']['content'].toString().endsWith(
+                  data['content_markdown'],
+                ),
+              )
+              .firstOrNull;
+          if (mounted && record != null) {
+            await _openJournalEditor(context, c, record: record);
+          }
+        }
+        return;
+      }
+      if (data['tool'] == 'propose_micro_step') {
+        if (c.ignite == null) throw StateError('请先打开今日页');
+        c.ignite!(data['first_step_action'].toString());
+        c.navigate?.call(0);
+        c.incomingProposal = null;
+        Navigator.pop(context);
+        return;
+      }
+      final row = (await c.records('preferences')).firstOrNull;
+      final pref = Map<String, dynamic>.from(row?['payload'] ?? {});
+      pref['assistantMemories'] = [
+        ...?pref['assistantMemories'] as List?,
+        data['suggested_value'],
+      ];
+      await c.upsert(
+        'preferences',
+        pref,
+        syncId: row?['syncId'] ?? 'phone-preferences',
+      );
+      c.incomingProposal = null;
+      if (mounted) setState(() => proposal = null);
+    } catch (e) {
+      if (mounted) _snack(context, '$e');
+    }
+  }
 
   void prepareInboxText(String text) {
     input.text =
@@ -1717,9 +1780,9 @@ class _AssistantTabState extends State<_AssistantTab> {
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!scrollController.hasClients) return;
+      if (!mounted || !scrollController.hasClients) return;
       scrollController.animateTo(
-        scrollController.position.maxScrollExtent,
+        0,
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
       );
@@ -1756,13 +1819,19 @@ class _AssistantTabState extends State<_AssistantTab> {
   }
 
   Future<void> _openConversation(String id) async {
-    if (busy || proposal != null) {
+    if (busy || proposal?.actions.isNotEmpty == true) {
       throw StateError('请先处理当前待确认的操作');
     }
     final matches = (await _conversations()).where((item) => item.id == id);
-    if (matches.isEmpty || !mounted) return;
+    if (matches.isEmpty || !mounted || busy) return;
     setState(() {
+      widget.controller.pendingChat = null;
+      failure = null;
+      input.clear();
       sessionId = id;
+      proposal = null;
+      trace = null;
+      widget.controller.incomingProposal = null;
       showEarlierMessages = false;
       messages
         ..clear()
@@ -1806,6 +1875,9 @@ class _AssistantTabState extends State<_AssistantTab> {
     }
     if (sessionId == id && mounted) {
       setState(() {
+        widget.controller.pendingChat = null;
+        failure = null;
+        input.clear();
         sessionId = newAssistantConversationId();
         messages.clear();
         showEarlierMessages = false;
@@ -1814,7 +1886,7 @@ class _AssistantTabState extends State<_AssistantTab> {
   }
 
   Future<void> _startNewConversation() async {
-    if (busy || proposal != null) {
+    if (busy || proposal?.actions.isNotEmpty == true) {
       _snack(context, '请先处理当前待确认的操作');
       return;
     }
@@ -1830,6 +1902,12 @@ class _AssistantTabState extends State<_AssistantTab> {
     if (!mounted) return;
     setState(() {
       sessionId = id;
+      proposal = null;
+      trace = null;
+      widget.controller.incomingProposal = null;
+      widget.controller.pendingChat = null;
+      failure = null;
+      input.clear();
       messages.clear();
       showEarlierMessages = false;
     });
@@ -1851,17 +1929,29 @@ class _AssistantTabState extends State<_AssistantTab> {
   bool _canSelectAction(Map<String, dynamic> action) {
     final data = action['data'];
     if (data is! Map) return true;
+
     return !(data['warning']?.toString().startsWith('暂时无法执行：') ?? false);
   }
 
   Set<int> _defaultSelection(MobileAgentProposal value) => {
     for (var i = 0; i < value.actions.length; i++)
-      if (_canSelectAction(value.actions[i])) i,
+      if (_canSelectAction(value.actions[i]) &&
+          value.actions[i]['data']?['warning'] == null)
+        i,
   };
 
   @override
   void initState() {
     super.initState();
+    widget.controller.suggestion().then((v) {
+      if (mounted) setState(() => suggestion = v);
+    });
+    final pending = widget.controller.pendingChat;
+    trace = pending?.trace;
+    if (pending != null) {
+      sessionId = pending.session;
+      busy = true;
+    }
     proposal = widget.controller.incomingProposal;
     if (proposal != null) {
       selected = _defaultSelection(proposal!);
@@ -1869,6 +1959,24 @@ class _AssistantTabState extends State<_AssistantTab> {
     unawaited(
       _loadHistory().then((_) {
         if (!mounted) return;
+        if (pending != null) {
+          if (pending.completed &&
+              pending.error == null &&
+              messages.length >= 2 &&
+              !messages.last.user &&
+              messages.last.text == pending.reply &&
+              messages[messages.length - 2].text == pending.text) {
+            widget.controller.pendingChat = null;
+            setState(() {
+              busy = false;
+              proposal = widget.controller.incomingProposal;
+              if (proposal != null) selected = _defaultSelection(proposal!);
+            });
+            return;
+          }
+          unawaited(_follow(pending));
+          return;
+        }
         if (widget.inbox != null) prepareInboxText(widget.inbox!);
         if (widget.prompt != null) ask(widget.prompt!);
       }),
@@ -1883,8 +1991,13 @@ class _AssistantTabState extends State<_AssistantTab> {
       if (mounted) _snack(context, '聊天记录读取失败：$error');
       return;
     }
-    if (!mounted || messages.isNotEmpty) return;
-    final incomingId = proposal?.sessionId ?? '';
+    if (!mounted ||
+        messages.isNotEmpty ||
+        (sessionId.isNotEmpty && widget.controller.pendingChat == null)) {
+      return;
+    }
+    final incomingId =
+        widget.controller.pendingChat?.session ?? proposal?.sessionId ?? '';
     final matched = conversations
         .where(
           (item) => item.id == (incomingId.isNotEmpty ? incomingId : sessionId),
@@ -1931,16 +2044,58 @@ class _AssistantTabState extends State<_AssistantTab> {
         _snack(context, widget.controller.aiHint);
       } else {
         showPhoneAI(context, widget.controller).then((saved) {
-          if (mounted && saved) setState(() {});
+          if (mounted && saved) {
+            setState(() {});
+            if (value.isNotEmpty && widget.controller.canUseAI) ask(value);
+          }
         });
       }
       return;
     }
+    if (value.isEmpty) return;
     input.text = value;
     send();
   }
 
-  Future<void> adjust(int index) async {
+  Future<void> adjust(int index, {bool end = false}) async {
+    final item = proposal!.actions[index];
+    if (proposal!.id.startsWith('phone-')) {
+      final d = item['data'];
+      final start = DateTime.parse(d['start']).toLocal(),
+          mins = d['durationMinutes'] as int;
+      final original = end ? start.add(Duration(minutes: mins)) : start;
+      final day = await showDatePicker(
+        context: context,
+        initialDate: original,
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2200),
+      );
+      if (day == null || !mounted) return;
+      final time = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(original),
+      );
+      if (time == null || !mounted || proposal == null) return;
+      final value = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        time.hour,
+        time.minute,
+      );
+      try {
+        widget.controller.editTime(
+          proposal!.id,
+          index,
+          end ? start : value,
+          end ? value.difference(start).inMinutes : mins,
+        );
+        setState(() {});
+      } catch (e) {
+        _snack(context, '$e');
+      }
+      return;
+    }
     final t = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.now(),
@@ -1951,37 +2106,60 @@ class _AssistantTabState extends State<_AssistantTab> {
     );
   }
 
-  Future<void> send() async {
-    final text = input.text.trim();
+  Future<void> send({String? retry}) async {
+    final text = retry ?? input.text.trim();
     if (text.isEmpty || busy) return;
+    if (widget.controller.pendingChat?.completed == false) return;
+    if (!widget.controller.canUseAI) {
+      ask('');
+      return;
+    }
     if (sessionId.isEmpty) sessionId = newAssistantConversationId();
+    if (retry == null) {
+      input.clear();
+      if (failure != null && messages.isNotEmpty && messages.last.user) {
+        messages.removeLast();
+      }
+    }
+    final c = widget.controller;
+    final request = c.startChat(text, sessionId, view: view);
+    trace = request.trace;
+    await _follow(request);
+  }
+
+  Future<void> _follow(PendingChat request) async {
+    sessionId = request.session;
     setState(() {
       busy = true;
-      input.clear();
-      messages.add((user: true, text: text));
-      proposal = null;
+      failure = null;
+      if (messages.isEmpty ||
+          !messages.last.user ||
+          messages.last.text != request.text) {
+        messages.add((user: true, text: request.text));
+      }
     });
     _scrollToBottom();
-    try {
-      final value = await widget.controller.askCoco(text, sessionId: sessionId);
-      widget.controller.incomingProposal = value.actions.isEmpty ? null : value;
-      if (!mounted) return;
-      setState(() {
+    final value = await request.result;
+    if (!mounted || ModalRoute.of(context)?.isActive == false) return;
+    if (value != null && identical(widget.controller.pendingChat, request)) {
+      widget.controller.pendingChat = null;
+    }
+    setState(() {
+      busy = false;
+      if (value == null) {
+        failure = request.error ?? '未收到回复，请重试';
+      } else {
         proposal = widget.controller.incomingProposal;
         selected = _defaultSelection(value);
         messages.add((user: false, text: value.reply));
-      });
-      _scrollToBottom();
-    } catch (error) {
-      if (mounted) _snack(context, '$error');
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
+      }
+    });
+    _scrollToBottom();
   }
 
   Future<void> confirm() async {
     final value = proposal;
-    if (value == null) return;
+    if (value == null || busy) return;
     setState(() => busy = true);
     try {
       await widget.controller.confirmProposal(value.id, selected);
@@ -2001,252 +2179,463 @@ class _AssistantTabState extends State<_AssistantTab> {
 
   @override
   Widget build(BuildContext context) {
-    final tight =
-        MediaQuery.sizeOf(context).height -
-            MediaQuery.viewInsetsOf(context).bottom <
-        510;
+    final c = Theme.of(context).colorScheme;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final compact = MediaQuery.sizeOf(context).height - keyboard < 420;
     final hiddenCount = showEarlierMessages
         ? 0
         : (messages.length - 12).clamp(0, messages.length);
-    return Column(
-      children: [
-        if (!tight)
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 12, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    showEarlierMessages ? '全部消息' : 'Coco',
-                    style: Theme.of(context).textTheme.titleLarge,
+    final entries = <Widget>[
+      if (hiddenCount > 0)
+        Center(
+          child: TextButton(
+            onPressed: () => setState(() => showEarlierMessages = true),
+            child: Text('查看较早的 $hiddenCount 条消息'),
+          ),
+        ),
+      for (final message in messages.skip(hiddenCount))
+        _ChatBubble(user: message.user, text: message.text),
+      if (trace != null) TraceView(trace!),
+      if (widget.controller.undoId != null && !busy)
+        TextButton(
+          onPressed: () async {
+            try {
+              await widget.controller.undoAI(widget.controller.undoId!);
+              if (mounted) {
+                setState(() => messages.add((user: false, text: '已撤销本次变更')));
+              }
+            } catch (e) {
+              if (context.mounted) _snack(context, '$e');
+            }
+          },
+          child: const Text('已生效 · 撤销本次变更'),
+        ),
+      if (proposal != null && !busy && failure == null)
+        ActionPreview(proposal!.extra, ask, applyAction),
+      if (proposal != null &&
+          proposal!.extra['tool'] != 'propose_diary_draft' &&
+          proposal!.actions.isNotEmpty &&
+          failure == null &&
+          !busy)
+        Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('请确认这些安排', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              for (var i = 0; i < proposal!.actions.length; i++)
+                CalendarEventBlock(
+                  color: _types.values.elementAt(i % 5).$2,
+                  child: ThingsTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    contentPadding: EdgeInsets.zero,
+                    value: selected.contains(i),
+                    title: Text(
+                      proposal!.actions[i]['title']?.toString() ?? '操作',
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (proposal!.actions[i]['before'] != null)
+                          Text(
+                            DateFormat('M/d HH:mm').format(
+                              DateTime.parse(proposal!.actions[i]['before'])
+                                  .toLocal(),
+                            ),
+                            style: const TextStyle(
+                              decoration: TextDecoration.lineThrough,
+                            ),
+                          ),
+                        if (proposal!.id.startsWith('phone-') &&
+                            proposal!.actions[i]['type'] == 'schedule')
+                          Text(
+                            proposal!.actions[i]['before'] == null
+                                ? '新增'
+                                : sameDay(
+                                    DateTime.parse(
+                                      proposal!.actions[i]['data']['start'],
+                                    ).toLocal(),
+                                    DateTime.now().add(const Duration(days: 1)),
+                                  )
+                                ? '→ 顺延至明日'
+                                : '→ 修改',
+                            style: TextStyle(
+                              color: proposal!.actions[i]['before'] == null
+                                  ? Colors.green
+                                  : Colors.orange,
+                            ),
+                          ),
+                        Text(proposal!.actions[i]['summary']?.toString() ?? ''),
+                        if ('${proposal!.actions[i]['type']} ${proposal!.actions[i]['data']}'
+                                .toLowerCase()
+                                .contains('schedule') ||
+                            '${proposal!.actions[i]['data']}'.contains('start'))
+                          TextButton(
+                            onPressed: busy ? null : () => adjust(i),
+                            child: const Text('调整开始'),
+                          ),
+                        if (proposal!.id.startsWith('phone-') &&
+                            proposal!.actions[i]['type'] == 'schedule')
+                          TextButton(
+                            onPressed: () => adjust(i, end: true),
+                            child: const Text('调整结束'),
+                          ),
+                        if (proposal!.actions[i]['data'] is Map &&
+                            (proposal!.actions[i]['data'] as Map)['warning'] !=
+                                null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              (proposal!.actions[i]['data'] as Map)['warning']
+                                  .toString(),
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    onChanged: !busy && _canSelectAction(proposal!.actions[i])
+                        ? (value) => setState(
+                            () => value == true
+                                ? selected.add(i)
+                                : selected.remove(i),
+                          )
+                        : null,
                   ),
                 ),
-                IconButton(
-                  tooltip: '历史对话',
-                  onPressed: _showHistory,
-                  icon: Icon(Icons.history_rounded),
-                ),
-                IconButton(
-                  tooltip: '识别课程表',
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          TimetableImportPage(controller: widget.controller),
+              Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            widget.controller.incomingProposal = null;
+                            proposal = null;
+                          }),
+                    child: const Text('暂不执行'),
+                  ),
+                  FilledButton(
+                    onPressed: selected.isEmpty || busy ? null : confirm,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 44),
+                    ),
+                    child: Text(
+                      proposal!.actions.any(
+                            (e) => e['before'] != null || e['type'] == 'delete',
+                          )
+                          ? '一键应用变更'
+                          : proposal!.actions.every(
+                              (a) => '${a['type']} ${a['data']}'
+                                  .toLowerCase()
+                                  .contains('schedule'),
+                            )
+                          ? '确认写入 ${selected.length} 项日程'
+                          : '确认写入 · ${selected.length} 项',
                     ),
                   ),
-                  icon: const Icon(Icons.document_scanner_outlined),
-                ),
-                IconButton(
-                  tooltip: '新对话',
-                  onPressed: _startNewConversation,
-                  icon: Icon(Icons.add_rounded),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
-        Expanded(
-          child: messages.isEmpty
-              ? const Center(
-                  child: SingleChildScrollView(
-                    child: Column(
+        ),
+
+      if (proposal != null && !busy)
+        Wrap(
+          children: [
+            TextButton(
+              onPressed: () {
+                input.text = '请把上一份方案调整为';
+              },
+              child: const Text('继续和 Coco 聊这个方案'),
+            ),
+            if (proposal!.actions.isEmpty ||
+                proposal!.extra['tool'] == 'propose_diary_draft')
+              TextButton(
+                onPressed: () => setState(() {
+                  widget.controller.incomingProposal = null;
+                  proposal = null;
+                }),
+                child: const Text('放弃'),
+              ),
+          ],
+        ),
+      if (failure != null)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: c.errorContainer.withValues(alpha: .35),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(failure!, style: TextStyle(color: c.onSurface)),
+              Wrap(
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('重新发送'),
+                    onPressed: () => send(retry: messages.last.text),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        widget.controller.pendingChat = null;
+                        input.text = messages.removeLast().text;
+                        failure = null;
+                      });
+                    },
+                    child: const Text('编辑问题'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      if (busy && trace == null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            children: [
+              const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                widget.controller.pendingChat != null ? 'Coco 正在思考…' : '正在保存…',
+                style: TextStyle(color: c.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+    ];
+    return Scaffold(
+      key: const ValueKey('coco-conversation'),
+      resizeToAvoidBottomInset: true,
+      backgroundColor: c.plainCanvas,
+      appBar: AppBar(
+        backgroundColor: c.plainCanvas,
+        automaticallyImplyLeading: false,
+        centerTitle: false,
+        leading: IconButton(
+          tooltip: '返回',
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+          onPressed: () => Navigator.maybePop(context),
+        ),
+        leadingWidth: 44,
+        titleSpacing: 0,
+        toolbarHeight: 48,
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CocoPortrait(size: 30),
+              SizedBox(width: 8),
+              Text(
+                'Coco',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
+        shape: Border(bottom: BorderSide(color: c.structure)),
+        actions: [
+          IconButton(
+            tooltip: '历史对话',
+            onPressed: busy ? null : _showHistory,
+            icon: const Icon(Icons.history_rounded),
+          ),
+          IconButton(
+            tooltip: '新对话',
+            onPressed: busy ? null : _startNewConversation,
+            icon: const Icon(Icons.edit_square, size: 19),
+          ),
+          PopupMenuButton<String>(
+            tooltip: '更多操作',
+            icon: const Icon(Icons.more_horiz),
+            onSelected: (action) async {
+              FocusScope.of(context).unfocus();
+              if (action == 'quick') {
+                await _capture(context, widget.controller, quick: true);
+              }
+              if (action == 'scan' && context.mounted) {
+                await Navigator.push(
+                  context,
+                  CupertinoPageRoute(
+                    builder: (_) =>
+                        TimetableImportPage(controller: widget.controller),
+                  ),
+                );
+              }
+              if (action == 'key' && context.mounted) {
+                await showPhoneAI(context, widget.controller);
+                if (mounted) setState(() {});
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'quick', child: Text('快速记录')),
+              PopupMenuItem(value: 'scan', child: Text('识别课程表')),
+              if (!kIsWeb) PopupMenuItem(value: 'key', child: Text('AI 设置')),
+            ],
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              children: [
+                Expanded(
+                  child: entries.isEmpty
+                      ? Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!compact) const CocoPortrait(size: 76),
+                                const SizedBox(height: 16),
+                                Text(
+                                  '今天想安排什么？',
+                                  style: TextStyle(
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.onSurface,
+                                  ),
+                                ),
+                                if (!widget.controller.canUseAI && !kIsWeb)
+                                  TextButton(
+                                    onPressed: () => ask(''),
+                                    child: const Text('配置 DeepSeek'),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          controller: scrollController,
+                          reverse: true,
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                          itemCount: entries.length,
+                          itemBuilder: (_, i) =>
+                              entries[entries.length - i - 1],
+                        ),
+                ),
+                if (!compact)
+                  SizedBox(
+                    height: 48,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       children: [
-                        CocoPortrait(size: 56),
-                        SizedBox(height: 12),
-                        Text('今天想安排什么？'),
+                        if (view.isNotEmpty)
+                          InputChip(
+                            label: Text(view),
+                            onDeleted: () => setState(() => view = ''),
+                          ),
+                        if (suggestion != null && !busy)
+                          ValueListenableBuilder(
+                            valueListenable: input,
+                            builder: (_, value, _) => value.text.isEmpty
+                                ? ActionChip(
+                                    label: Text(suggestion!),
+                                    onPressed: () => ask(suggestion!),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        for (final t in ['从现在起重排', '帮我排今晚', '拆解第一步', '合成今日日记'])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ActionChip(
+                              label: Text(t),
+                              onPressed: () =>
+                                  ask(t == '从现在起重排' ? _reschedule : t),
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                )
-              : ListView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                  children: [
-                    if (hiddenCount > 0)
-                      Center(
-                        child: TextButton(
-                          onPressed: () =>
-                              setState(() => showEarlierMessages = true),
-                          child: Text('查看本次较早的 $hiddenCount 条消息'),
-                        ),
-                      ),
-                    for (final message in messages.skip(hiddenCount))
-                      _ChatBubble(user: message.user, text: message.text),
-                    if (proposal != null && proposal!.actions.isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.only(top: 8),
-                        padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '请确认这些安排',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 4),
-                            for (var i = 0; i < proposal!.actions.length; i++)
-                              CalendarEventBlock(
-                                color: _types.values.elementAt(i % 5).$2,
-                                child: ThingsTile(
-                                  dense: true,
-                                  visualDensity: VisualDensity.compact,
-                                  contentPadding: EdgeInsets.zero,
-                                  value: selected.contains(i),
-                                  title: Text(
-                                    proposal!.actions[i]['title']?.toString() ??
-                                        '操作',
-                                  ),
-                                  subtitle: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        proposal!.actions[i]['summary']
-                                                ?.toString() ??
-                                            '',
-                                      ),
-                                      if ('${proposal!.actions[i]['type']} ${proposal!.actions[i]['data']}'
-                                              .toLowerCase()
-                                              .contains('schedule') ||
-                                          '${proposal!.actions[i]['data']}'
-                                              .contains('start'))
-                                        TextButton(
-                                          onPressed: busy
-                                              ? null
-                                              : () => adjust(i),
-                                          child: const Text('调整时间并重新生成'),
-                                        ),
-                                      if (proposal!.actions[i]['data'] is Map &&
-                                          (proposal!.actions[i]['data']
-                                                  as Map)['warning'] !=
-                                              null)
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 4,
-                                          ),
-                                          child: Text(
-                                            (proposal!.actions[i]['data']
-                                                    as Map)['warning']
-                                                .toString(),
-                                            style: TextStyle(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .error,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  onChanged:
-                                      _canSelectAction(proposal!.actions[i])
-                                      ? (value) => setState(
-                                          () => value == true
-                                              ? selected.add(i)
-                                              : selected.remove(i),
-                                        )
-                                      : null,
+                Container(
+                  margin: EdgeInsets.fromLTRB(12, 4, 12, compact ? 2 : 10),
+                  padding: const EdgeInsets.only(left: 12, right: 3),
+                  decoration: BoxDecoration(
+                    color: c.paperCanvas,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: c.frame),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('chat-input'),
+                          controller: input,
+                          readOnly: !widget.controller.canUseAI,
+                          onTap: widget.controller.canUseAI
+                              ? null
+                              : () => ask(''),
+                          maxLines: compact ? 1 : 5,
+                          minLines: 1,
+                          keyboardType: TextInputType.multiline,
+                          textInputAction: TextInputAction.newline,
+                          style: const TextStyle(fontSize: 16, height: 1.4),
+                          decoration:
+                              InputDecoration.collapsed(
+                                hintText: widget.controller.canUseAI
+                                    ? '发消息给 Coco'
+                                    : kIsWeb
+                                    ? widget.controller.aiHint
+                                    : '点此配置 DeepSeek',
+                                hintMaxLines: 1,
+                              ).copyWith(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 11,
                                 ),
                               ),
-                            Wrap(
-                              alignment: WrapAlignment.end,
-                              children: [
-                                TextButton(
-                                  onPressed: () => setState(() {
-                                    widget.controller.incomingProposal = null;
-                                    proposal = null;
-                                  }),
-                                  child: const Text('暂不执行'),
-                                ),
-                                FilledButton(
-                                  onPressed: selected.isEmpty || busy
-                                      ? null
-                                      : confirm,
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(
-                                      double.infinity,
-                                      44,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    proposal!.actions.every(
-                                          (a) => '${a['type']} ${a['data']}'
-                                              .toLowerCase()
-                                              .contains('schedule'),
-                                        )
-                                        ? '一键确认写入日历'
-                                        : '确认写入 · ${selected.length} 项',
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
                         ),
                       ),
-                  ],
-                ),
-        ),
-        if (!tight)
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final t in ['从现在起重排', '帮我排今晚学习', '生成今日日记'])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ActionChip(
-                      label: Text(t),
-                      onPressed: () => ask(t == '从现在起重排' ? _reschedule : t),
-                    ),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: input,
+                        builder: (_, v, child) => IconButton(
+                          tooltip: '发送',
+                          onPressed: busy || v.text.trim().isEmpty
+                              ? null
+                              : send,
+                          icon: Icon(
+                            Icons.arrow_circle_up_rounded,
+                            size: 32,
+                            color: !busy && v.text.trim().isNotEmpty
+                                ? c.primary
+                                : c.outlineVariant,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: TextField(
-              controller: input,
-              enabled: !busy,
-              readOnly: !widget.controller.canUseAI,
-              onTap: widget.controller.canUseAI ? null : () => ask(''),
-              minLines: 1,
-              maxLines: tight ? 1 : 4,
-              onSubmitted: (_) => send(),
-              decoration: InputDecoration(
-                hintText: widget.controller.canUseAI
-                    ? '告诉 Coco 你想做什么…'
-                    : kIsWeb
-                    ? widget.controller.aiHint
-                    : '点此配置 DeepSeek API Key',
-                filled: true,
-                fillColor: Theme.of(context).colorScheme.surface,
-                suffixIcon: busy
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : IconButton(
-                        onPressed: widget.controller.canUseAI
-                            ? send
-                            : () => ask(''),
-                        tooltip: '发送',
-                        icon: const Icon(Icons.arrow_upward_rounded),
-                      ),
-              ),
-            ),
-          ),
         ),
-      ],
+      ),
     );
   }
 }

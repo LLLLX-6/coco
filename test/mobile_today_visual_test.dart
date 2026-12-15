@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:coco/ui/widgets/polished_widgets.dart';
 
 import 'dart:io';
@@ -28,6 +33,118 @@ void main() {
         ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
       await icons.load();
     }
+  });
+  testWidgets('对话失败可重试，等待回复期间离开再进入仍能显示结果', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final db = await databaseFactoryMemory.openDatabase('chat_retry');
+    addTearDown(db.close);
+    final phone = MobileSyncController.forTesting(
+      MobileLocalStore.forTesting(db),
+      baseUrl: '',
+    );
+    addTearDown(phone.dispose);
+    final response = Completer<http.Response>();
+    var calls = 0;
+    phone.testAI(
+      MockClient((req) async {
+        calls++;
+        if (calls == 1) return http.Response('busy', 429);
+        if (calls == 3) {
+          final content = jsonEncode({
+            'reply': '这是一条较长的回复。' * 80,
+            'actions': [
+              {
+                'type': 'schedule',
+                'title': '准备课程报告',
+                'start': '2030-01-01T10:00',
+                'durationMinutes': 45,
+              },
+            ],
+          });
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'choices': [
+                  {
+                    'message': {'content': content},
+                  },
+                ],
+              }),
+            ),
+            200,
+          );
+        }
+        return response.future;
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MobileShell(controller: phone, onThemeModeChanged: (_) {}),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 45)),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await settle();
+    final avatar = find.byKey(const ValueKey('coco-action'));
+    await tester.tap(avatar);
+    await settle();
+    await tester.enterText(find.byKey(const ValueKey('chat-input')), 'hello');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await settle();
+    expect(calls, 1);
+    expect(find.text('重新发送'), findsOneWidget);
+    await tester.tap(find.text('重新发送'));
+    await settle();
+    expect(calls, 2);
+    await tester.binding.handlePopRoute();
+    await settle();
+    await tester.tap(avatar);
+    await settle();
+    expect(find.text('停止生成'), findsOneWidget);
+    response.complete(
+      http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {'content': '{"reply":"hello back","actions":[]}'},
+              },
+            ],
+          }),
+        ),
+        200,
+      ),
+    );
+    await settle();
+    expect(find.text('hello back', findRichText: true), findsOneWidget);
+    expect(find.text('hello', findRichText: true), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('chat-input')), '下一条');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await settle();
+    expect(find.text('确认写入 1 项日程'), findsOneWidget);
+    tester.view.physicalSize = const Size(812, 375);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 204);
+    await settle();
+    expect(
+      tester.getBottomRight(find.byKey(const ValueKey('chat-input'))).dy,
+      lessThanOrEqualTo(171),
+    );
+    tester.view.resetViewInsets();
+    await settle();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('窄屏今日页可查看重点并打开快速收集', (tester) async {
     tester.view.physicalSize = const Size(320, 720);
@@ -205,7 +322,6 @@ void main() {
         '周报',
         'dock-0',
         'coco-action',
-        '快速记录',
       ]) {
         final target = tab.startsWith('dock') || tab == 'coco-action'
             ? find.byKey(ValueKey(tab))
@@ -231,6 +347,21 @@ void main() {
           });
         }
       }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('coco-conversation')), findsOneWidget);
+      expect(find.byType(DraggableScrollableSheet), findsNothing);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomRight(find.byKey(const ValueKey('chat-input'))).dy,
+        lessThanOrEqualTo(534),
+      );
+      expect(find.byTooltip('历史对话'), findsOneWidget);
+      tester.view.resetViewInsets();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.longPress(find.byKey(const ValueKey('coco-action')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('新建日程').last);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).last, '离线录入测试');

@@ -26,12 +26,23 @@ class _Agenda extends StatefulWidget {
 class _AgendaState extends State<_Agenda> {
   final seconds = _FocusSeconds();
   DateTime? until;
+  int sessionMinutes = 25;
   int minute = DateTime.now().minute;
   String task = '';
   late final Timer timer;
   @override
   void initState() {
     super.initState();
+    widget.page.controller.ignite = (step) {
+      if (!mounted) return;
+      if (seconds.value != 0) throw StateError('请先结束当前专注');
+      setState(() {
+        task = step;
+        sessionMinutes = 5;
+        seconds.value = 300;
+        until = DateTime.now().add(const Duration(minutes: 5));
+      });
+    };
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (until != null) {
         seconds.value =
@@ -39,6 +50,13 @@ class _AgendaState extends State<_Agenda> {
                 .ceil()
                 .clamp(0, 1500);
         if (seconds.value == 0) {
+          unawaited(widget.page.controller.store.logFocus(sessionMinutes));
+          if (sessionMinutes == 5) {
+            sessionMinutes = 25;
+            seconds.value = 1500;
+            until = DateTime.now().add(const Duration(minutes: 25));
+            return;
+          }
           until = null;
           HapticFeedback.mediumImpact();
           _snack(context, '专注结束 · $task');
@@ -61,6 +79,7 @@ class _AgendaState extends State<_Agenda> {
 
   void start(_Item item) {
     setState(() {
+      sessionMinutes = 25;
       task = item.payload['title'].toString();
       seconds.value = 1500;
       until = DateTime.now().add(const Duration(minutes: 25));

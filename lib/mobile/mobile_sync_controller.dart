@@ -1,3 +1,5 @@
+import '../features/ai_agent/workflow.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -28,11 +30,13 @@ enum MobileConnectionState {
 class MobileAgentProposal {
   const MobileAgentProposal({
     required this.id,
+    this.extra = const {},
     required this.reply,
     required this.actions,
     required this.sessionId,
   });
   final String id;
+  final Data extra;
   final String reply;
   final List<Map<String, dynamic>> actions;
   final String sessionId;
@@ -46,6 +50,15 @@ class MobileApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class PendingChat {
+  PendingChat(this.text, this.session);
+  final trace = AgentTrace();
+  final String text, session;
+  late final Future<MobileAgentProposal?> result;
+  String? error, reply;
+  bool completed = false;
 }
 
 class MobileSyncController extends ChangeNotifier {
@@ -446,33 +459,114 @@ class MobileSyncController extends ChangeNotifier {
     }
   }
 
+  String perspective = '今日';
+  DateTime viewedDate = DateTime.now();
+  String? undoId;
+  Future<String?> suggestion() async {
+    final now = DateTime.now(), records = await store.records('schedule');
+    final written = (await store.records('journal')).any((r) {
+      final d = DateTime.tryParse('${r["payload"]["date"]}')?.toLocal();
+      return d != null && sameDay(now, d);
+    });
+    return ContextAssembler.suggestion(
+      [
+        for (var i = 0; i < 3; i++)
+          for (final v in occurrencesForDay(
+            records,
+            now.add(Duration(days: i)),
+          ))
+            {
+              'start': v.start.toIso8601String(),
+              'end': v.end.toIso8601String(),
+              'title': v.payload['title'],
+              'done': v.isDone,
+              'locked': v.isRecurring || v.payload['isLocked'] == true,
+              'deadline': v.payload['isDeadline'] == true,
+            },
+      ],
+      written,
+      now,
+    );
+  }
+
+  void Function(String)? ignite;
+  void Function(int)? navigate;
+  PendingChat? pendingChat;
+  PendingChat startChat(String text, String session, {String? view}) {
+    final request = PendingChat(text, session);
+    pendingChat = request;
+    request.result = _completeChat(request, view);
+    return request;
+  }
+
+  Future<MobileAgentProposal?> _completeChat(
+    PendingChat request,
+    String? view,
+  ) async {
+    try {
+      final value = await askCoco(
+        request.text,
+        sessionId: request.session,
+        trace: request.trace,
+        view: view,
+      );
+      if (value.reply.trim().isEmpty && value.actions.isEmpty) {
+        throw const FormatException('没有收到有效回复');
+      }
+      incomingProposal = value.actions.isEmpty && value.extra['tool'] == null
+          ? null
+          : value;
+      request.completed = true;
+      request.reply = value.reply;
+      return value;
+    } catch (e) {
+      request.error = e is FormatException ? e.message : e.toString();
+      request.completed = true;
+      return null;
+    }
+  }
+
   Future<MobileAgentProposal> askCoco(
     String message, {
     required String sessionId,
     bool writing = false,
+    AgentTrace? trace,
+    String? view,
   }) async {
-    if (!kIsWeb) {
-      final result = await _ai.ask(message, sessionId, writing: writing);
+    final progress = trace ?? AgentTrace();
+    try {
+      if (kIsWeb && !canUseAI) throw StateError(aiHint);
+      final result = await _ai.ask(
+        message,
+        sessionId,
+        writing: writing,
+        trace: progress,
+        perspective: view ?? perspective,
+        relay: !kIsWeb
+            ? null
+            : (instruction, history) async {
+                final data = await _post('/api/v1/assistant/propose', {
+                  'workflow': true,
+                  'message': message,
+                  'instruction': instruction,
+                  'history': history,
+                });
+                return AgentOrchestrator.decode(data['answer'] as String);
+              },
+      );
       if (!writing) await _changed();
       return result;
+    } finally {
+      progress.finish();
     }
-    if (!hasDesktop || connection != MobileConnectionState.online) {
-      throw StateError('需要电脑在线才能使用 Coco AI');
-    }
-    final response = await _post('/api/v1/assistant/propose', {
-      'message': message,
-      'sessionId': sessionId,
-    });
-    await sync();
-    return MobileAgentProposal(
-      id: response['proposalId'].toString(),
-      reply: response['reply']?.toString() ?? '',
-      sessionId: response['sessionId']?.toString() ?? sessionId,
-      actions: (response['actions'] as List? ?? const [])
-          .whereType<Map>()
-          .map(Map<String, dynamic>.from)
-          .toList(),
-    );
+  }
+
+  void editTime(String id, int index, DateTime start, int minutes) =>
+      _ai.editTime(id, index, start, minutes);
+  Future<void> undoAI(String id) async {
+    await _ai.undo(id);
+    undoId = null;
+    await _changed();
   }
 
   Future<void> _changed() async {
@@ -486,6 +580,7 @@ class MobileSyncController extends ChangeNotifier {
   Future<void> confirmProposal(String proposalId, Iterable<int> indexes) async {
     if (proposalId.startsWith('phone-')) {
       await _ai.confirm(proposalId, indexes);
+      undoId = proposalId;
       await _changed();
       return;
     }

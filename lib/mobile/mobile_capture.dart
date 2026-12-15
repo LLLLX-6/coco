@@ -10,113 +10,40 @@ Future<bool?> _capture(
   String? prompt,
   String? seed,
 }) {
-  int mode = quick || at != null ? 1 : 0;
-  final key = GlobalKey<_AssistantTabState>();
-
-  bool opened = mode == 1;
+  if (!quick && at == null) {
+    return Navigator.of(context).push<bool>(
+      CupertinoPageRoute(
+        builder: (_) => _ConversationPage(
+          controller: controller,
+          inbox: inbox,
+          prompt: prompt,
+        ),
+      ),
+    );
+  }
   return showModalBottomSheet<bool>(
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    showDragHandle: false,
-    builder: (context) => StatefulBuilder(
-      builder: (context, update) {
-        final c = Theme.of(context).colorScheme;
-        final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-        return AnimatedPadding(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          padding: EdgeInsets.only(bottom: keyboard),
-          child: LayoutBuilder(
-            builder: (_, box) {
-              final short = box.maxHeight < 480;
-              return DraggableScrollableSheet(
-                expand: false,
-                minChildSize: short ? .88 : .55,
-                initialChildSize: short ? .94 : .68,
-                maxChildSize: .94,
-                snap: true,
-                builder: (context, scroll) {
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(22),
-                      ),
-                      border: Border.all(color: c.frame),
-                    ),
-                    child: Column(
-                      children: [
-                        SizedBox(
-                          height: 62,
-                          child: ListView(
-                            controller: scroll,
-                            padding: EdgeInsets.zero,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            children: [
-                              Center(
-                                child: Container(
-                                  margin: const EdgeInsets.symmetric(
-                                    vertical: 7,
-                                  ),
-                                  height: 4,
-                                  width: 36,
-                                  decoration: BoxDecoration(
-                                    color: c.outlineVariant,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                              ),
-                              Center(
-                                child: CupertinoSlidingSegmentedControl<int>(
-                                  groupValue: mode,
-                                  children: const {
-                                    0: Text('问 Coco'),
-                                    1: Text('快速记录'),
-                                  },
-                                  onValueChanged: (v) {
-                                    FocusScope.of(context).unfocus();
-                                    update(() {
-                                      mode = v ?? 0;
-                                      if (mode == 1) opened = true;
-                                    });
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Offstage(
-                                offstage: mode != 0,
-                                child: _AssistantTab(
-                                  key: key,
-                                  controller: controller,
-                                  inbox: inbox,
-                                  prompt: prompt,
-                                ),
-                              ),
-                              if (opened)
-                                Offstage(
-                                  offstage: mode != 1,
-                                  child: _Rapid(controller, seed, at),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
+    showDragHandle: true,
+    builder: (context) => AnimatedPadding(
+      duration: const Duration(milliseconds: 180),
+      padding: MediaQuery.viewInsetsOf(context),
+      child: LayoutBuilder(
+        builder: (_, box) => SizedBox(
+          height: box.maxHeight < 480 ? box.maxHeight : box.maxHeight * .68,
+          child: Column(
+            children: [
+              const Text(
+                '快速记录',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+              ),
+              const SizedBox(height: 8),
+              Expanded(child: _Rapid(controller, seed, at)),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     ),
   );
 }

@@ -132,6 +132,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
   String? preferencesSyncId;
   bool proactiveAssistant = true;
   List<String> memories = [];
+  Map<String, String> rhythm = {};
   bool loading = true;
   bool saving = false;
 
@@ -158,6 +159,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
 
   Future<void> _load() async {
     try {
+      rhythm = await widget.controller.store.rhythm();
       final savedTheme = await widget.controller.themeModeName;
       final records = await widget.controller.records('preferences');
       if (!mounted) return;
@@ -555,6 +557,52 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                       child: Text(saving ? '保存中…' : '保存目标'),
                     ),
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            _SettingsCard(
+              title: '个人节律画像 · 本机',
+              child: Column(
+                children: [
+                  for (final e in rhythm.entries)
+                    Row(
+                      children: [
+                        Checkbox(
+                          value: !e.value.startsWith('~'),
+                          onChanged: (v) async {
+                            rhythm[e.key] = v == true
+                                ? e.value.substring(1)
+                                : '~${e.value}';
+                            await widget.controller.store.saveRhythm(rhythm);
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                        Expanded(
+                          child: TextFormField(
+                            initialValue: e.value.replaceFirst(
+                              RegExp(r'^~'),
+                              '',
+                            ),
+                            key: ValueKey((e.key, e.value)),
+                            decoration: InputDecoration(labelText: e.key),
+                            onFieldSubmitted: (v) async {
+                              rhythm[e.key] = v.trim();
+                              await widget.controller.store.saveRhythm(rhythm);
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () async {
+                            rhythm[e.key] = '';
+                            await widget.controller.store.saveRhythm(rhythm);
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
