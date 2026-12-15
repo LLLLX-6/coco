@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../journal/journal_layout.dart';
-import '../ui/widgets/coast.dart';
+import 'mobile_surface.dart';
+import '../core/theme/app_strokes.dart';
 import 'mobile_sync_controller.dart';
 
 class MobileInboxPage extends StatefulWidget {
@@ -13,11 +14,13 @@ class MobileInboxPage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onOrganize,
+    this.onSchedule,
     required this.onRecordDiet,
   });
 
   final MobileSyncController controller;
   final ValueChanged<String> onOrganize;
+  final Future<bool?> Function(String)? onSchedule;
   final Future<bool> Function(Uint8List bytes, DateTime capturedAt)
   onRecordDiet;
 
@@ -30,6 +33,7 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
   late Future<List<Map<String, dynamic>>> _records;
   Uint8List? _photo;
   bool _saving = false;
+  String? open;
 
   @override
   void initState() {
@@ -178,9 +182,7 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
 
   Future<void> _addToJournal(Map<String, dynamic> record) async {
     final payload = Map<String, dynamic>.from(record['payload'] as Map);
-    final at =
-        DateTime.tryParse('${payload['createdAt']}')?.toLocal() ??
-        DateTime.now();
+    final at = DateTime.now();
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -193,7 +195,7 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('加入手账'),
+            child: const Text('归入今日日记'),
           ),
         ],
       ),
@@ -295,85 +297,97 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
           );
           return RefreshIndicator(
             onRefresh: widget.controller.sync,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-              children: [
-                PageTitle(
-                  '随手收集',
-                  detail: '待整理 ${pending.length}  ·  已整理 ${done.length}',
-                ),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextField(
-                          controller: _input,
-                          maxLines: 3,
-                          maxLength: 4000,
-                          decoration: const InputDecoration(
-                            hintText: '记下一件事、一个想法…',
-                            border: InputBorder.none,
+            child: CustomScrollView(
+              slivers: [
+                MobileTitle('收集箱', subtitle: '待整理 ${pending.length}'),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    4,
+                    16,
+                    112 + MediaQuery.paddingOf(context).bottom,
+                  ),
+                  sliver: SliverList.list(
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.hairline,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextField(
+                                controller: _input,
+                                maxLines: 3,
+                                maxLength: 4000,
+                                decoration: const InputDecoration(
+                                  hintText: '记下一件事、一个想法…',
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                              if (_photo != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Image.memory(
+                                      _photo!,
+                                      height: 96,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                ),
+                              Row(
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: _saving ? null : _pickPhoto,
+                                    icon: const Icon(
+                                      Icons.add_a_photo_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text('照片'),
+                                  ),
+                                  if (_photo != null)
+                                    IconButton(
+                                      tooltip: '移除照片',
+                                      onPressed: () =>
+                                          setState(() => _photo = null),
+                                      icon: const Icon(Icons.close_rounded),
+                                    ),
+                                  const Spacer(),
+                                  FilledButton(
+                                    onPressed: _saving ? null : _save,
+                                    child: const Text('收进来'),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
-                        if (_photo != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.memory(
-                                _photo!,
-                                height: 96,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ),
-                        Row(
-                          children: [
-                            TextButton.icon(
-                              onPressed: _saving ? null : _pickPhoto,
-                              icon: const Icon(
-                                Icons.add_a_photo_outlined,
-                                size: 18,
-                              ),
-                              label: const Text('照片'),
-                            ),
-                            if (_photo != null)
-                              IconButton(
-                                tooltip: '移除照片',
-                                onPressed: () => setState(() => _photo = null),
-                                icon: const Icon(Icons.close_rounded),
-                              ),
-                            const Spacer(),
-                            FilledButton(
-                              onPressed: _saving ? null : _save,
-                              child: const Text('收进来'),
-                            ),
-                          ],
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        '待整理 ${pending.length}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      if (pending.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 20),
+                          child: Text('这里很清爽。想到什么随时记下来。'),
                         ),
-                      ],
-                    ),
+                      for (final item in pending) _tile(item),
+                      if (done.isNotEmpty)
+                        ExpansionTile(
+                          title: Text('已整理 ${done.length}'),
+                          children: [for (final item in done) _tile(item)],
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 24),
-                Text(
-                  '待整理 ${pending.length}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                if (pending.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Text('这里很清爽。想到什么随时记下来。'),
-                  ),
-                for (final item in pending) _tile(item),
-                if (done.isNotEmpty)
-                  ExpansionTile(
-                    title: Text('已整理 ${done.length}'),
-                    children: [for (final item in done) _tile(item)],
-                  ),
               ],
             ),
           );
@@ -386,67 +400,105 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
     final hash = payload['imageAsset']?.toString();
     final processed = payload['processed'] == true;
     final date = DateTime.tryParse('${payload['createdAt']}')?.toLocal();
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (hash != null && hash.isNotEmpty)
-              _InboxImage(controller: widget.controller, hash: hash),
-            if (text.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(text),
-              ),
-            const SizedBox(height: 4),
-            Text(
-              date == null ? '' : DateFormat('M月d日 HH:mm').format(date),
-              style: Theme.of(context).textTheme.bodySmall,
+    final id = record['syncId'].toString();
+    return Dismissible(
+      key: ValueKey(id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        color: Colors.teal.withValues(alpha: .1),
+        child: Text(processed ? '放回待整理' : '标记已整理'),
+      ),
+      confirmDismiss: (_) async {
+        await _setProcessed(record, !processed);
+        return false;
+      },
+      child: InkWell(
+        onTap: () => setState(() => open = open == id ? null : id),
+        borderRadius: BorderRadius.circular(8),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: Theme.of(context).colorScheme.hairline),
             ),
-            Wrap(
-              spacing: 2,
-              runSpacing: 0,
-              alignment: WrapAlignment.end,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (!processed && text.trim().isNotEmpty)
-                  TextButton(
-                    onPressed: () => widget.onOrganize(text),
-                    child: Text(hash == null ? '请 Coco 整理' : '按文字整理'),
+                if (hash != null && hash.isNotEmpty)
+                  _InboxImage(controller: widget.controller, hash: hash),
+                if (text.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      text,
+                      style: const TextStyle(fontSize: 15, height: 1.55),
+                    ),
                   ),
-                if (!processed)
-                  TextButton(
-                    onPressed: () => _addToJournal(record),
-                    child: const Text('加入手账'),
-                  ),
-                if (!processed && hash != null && hash.isNotEmpty)
-                  TextButton(
-                    onPressed: () => _recordDiet(record),
-                    child: const Text('记为饮食'),
-                  ),
-                IconButton(
-                  tooltip: '编辑',
-                  onPressed: () => _edit(record),
-                  icon: const Icon(Icons.edit_outlined),
+                const SizedBox(height: 4),
+                Text(
+                  date == null ? '' : DateFormat('M月d日 HH:mm').format(date),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-                IconButton(
-                  tooltip: processed ? '放回待整理' : '标记已整理',
-                  onPressed: () => _setProcessed(record, !processed),
-                  icon: Icon(
-                    processed
-                        ? Icons.undo_rounded
-                        : Icons.check_circle_outline_rounded,
+                if (open == id)
+                  Wrap(
+                    spacing: 2,
+                    runSpacing: 0,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      if (!processed &&
+                          widget.onSchedule != null &&
+                          text.trim().isNotEmpty)
+                        TextButton(
+                          onPressed: () async {
+                            final ok = await widget.onSchedule!(text);
+                            if (ok == true && mounted) {
+                              await _setProcessed(record, true);
+                            }
+                          },
+                          child: const Text('转为日程'),
+                        ),
+                      if (!processed && text.trim().isNotEmpty)
+                        TextButton(
+                          onPressed: () => widget.onOrganize(text),
+                          child: Text(hash == null ? '请 Coco 整理' : '按文字整理'),
+                        ),
+                      if (!processed)
+                        TextButton(
+                          onPressed: () => _addToJournal(record),
+                          child: const Text('归入今日日记'),
+                        ),
+                      if (!processed && hash != null && hash.isNotEmpty)
+                        TextButton(
+                          onPressed: () => _recordDiet(record),
+                          child: const Text('记为饮食'),
+                        ),
+                      IconButton(
+                        tooltip: '编辑',
+                        onPressed: () => _edit(record),
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                      IconButton(
+                        tooltip: processed ? '放回待整理' : '标记已整理',
+                        onPressed: () => _setProcessed(record, !processed),
+                        icon: Icon(
+                          processed
+                              ? Icons.undo_rounded
+                              : Icons.check_circle_outline_rounded,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '删除',
+                        onPressed: () => _delete(record),
+                        icon: const Icon(Icons.delete_outline_rounded),
+                      ),
+                    ],
                   ),
-                ),
-                IconButton(
-                  tooltip: '删除',
-                  onPressed: () => _delete(record),
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );

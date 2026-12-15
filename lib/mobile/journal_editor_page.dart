@@ -12,6 +12,7 @@ class MobileJournalEditorPage extends StatefulWidget {
   const MobileJournalEditorPage({
     super.key,
     this.record,
+    this.onAssist,
     required this.onSave,
     this.onDelete,
     this.onSaveAsset,
@@ -26,6 +27,7 @@ class MobileJournalEditorPage extends StatefulWidget {
   });
 
   final Map<String, dynamic>? record;
+  final Future<String> Function(String)? onAssist;
   final Future<void> Function(Map<String, dynamic> payload, String? syncId)
   onSave;
   final Future<void> Function(String syncId)? onDelete;
@@ -55,6 +57,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
   int _activePage = 0;
   late DateTime _date;
   late String _mood;
+  String? weather;
   bool _busy = false;
   String? _error;
   Timer? _draftTimer;
@@ -81,6 +84,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
         .firstOrNull;
     _content.text = firstText?.text ?? '';
     _date = DateTime.tryParse('${_old['date']}')?.toLocal() ?? DateTime.now();
+    weather = _old['weather']?.toString();
     _mood = _old['mood']?.toString() ?? 'calm';
     WidgetsBinding.instance.addPostFrameCallback((_) => _offerDraft());
   }
@@ -125,7 +129,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
       }
       await widget.onSave(
         journalPayload(
-          previous: _old,
+          previous: {..._old, if (weather != null) 'weather': weather},
           date: _date,
           title: title,
           content: _layout.plainText,
@@ -159,6 +163,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
     'imageAssets': List<String>.from(_assets),
     'date': _date.toUtc().toIso8601String(),
     'mood': _mood,
+    'weather': weather,
   };
 
   Future<void> _persistDraft() async {
@@ -240,6 +245,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
       _layout = layout;
       _content.text = layout.plainText;
       _date = DateTime.tryParse('${draft?['date']}')?.toLocal() ?? _date;
+      weather = draft?['weather']?.toString() ?? weather;
       _mood = draft?['mood']?.toString() ?? _mood;
       _draftDirty = true;
     });
@@ -530,22 +536,90 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
     _queueDraft();
   }
 
+  Future<void> assist(bool polish) async {
+    final original = _content.text;
+    if (_busy || widget.onAssist == null) return;
+    if (polish && original.trim().isEmpty) {
+      setState(() => _error = '请先写一点正文');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final answer = await widget.onAssist!(
+        polish
+            ? '请只润色这段日记，保留细节与语气，直接输出正文：\n$original'
+            : '根据今天实际完成的日程，生成自然克制的日记草稿，不虚构，直接输出正文。',
+      );
+      if (!mounted) return;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('预览正文'),
+          content: SingleChildScrollView(child: SelectableText(answer)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(polish ? '替换正文' : '追加草稿'),
+            ),
+          ],
+        ),
+      );
+      if (accepted == true && mounted) {
+        setState(() {
+          _content.text = polish || _content.text.isEmpty
+              ? answer
+              : '${_content.text}\n\n$answer';
+          _layout.replaceFirstText(_content.text);
+        });
+        _queueDraft();
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: scheme.surface,
       appBar: AppBar(
-        title: Text(widget.record == null ? '新手账' : '编辑手账'),
-        shape: Border(
-          bottom: BorderSide(color: scheme.outlineVariant, width: 1),
-        ),
+        backgroundColor: scheme.surface,
+        toolbarHeight: 48,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
+          if (widget.onAssist != null) ...[
+            IconButton(
+              tooltip: '合成今日草稿',
+              onPressed: _busy ? null : () => assist(false),
+              icon: const Icon(Icons.auto_awesome_outlined),
+            ),
+            IconButton(
+              tooltip: 'AI 润色',
+              onPressed: _busy ? null : () => assist(true),
+              icon: const Icon(Icons.draw_outlined),
+            ),
+          ],
+          if (widget.record != null && widget.onDelete != null)
+            IconButton(
+              tooltip: '删除',
+              onPressed: _busy ? null : _delete,
+              icon: const Icon(Icons.delete_outline),
+            ),
           TextButton(
             onPressed: _busy ? null : _save,
-            child: Text(_busy ? '保存中…' : '保存'),
+            child: Text(_busy ? '保存中' : '保存日记'),
           ),
-          const SizedBox(width: 8),
         ],
       ),
       body: SafeArea(
@@ -557,38 +631,6 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'JOURNAL',
-                        style: TextStyle(
-                          color: scheme.secondary,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '留住今天的小片段',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '一段文字、一张照片，都是生活留下的光。',
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -638,13 +680,16 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
                     setState(() => _layout.replaceFirstText(value));
                     _queueDraft();
                   },
-                  minLines: 3,
+                  minLines: 7,
                   maxLines: null,
                   keyboardType: TextInputType.multiline,
                   scrollPadding: const EdgeInsets.only(bottom: 150),
                   decoration: const InputDecoration(
-                    labelText: '快速写文字',
-                    hintText: '这里的文字会放进手账卡片，也可直接点卡片编辑',
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    hintText: '写下今天的故事…',
                     alignLabelWithHint: true,
                   ),
                 ),
@@ -702,83 +747,99 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                JournalScrapbookEditor(
-                  layout: _layout,
-                  onChanged: _syncContentFromLayout,
-                  loadPhoto: (index) async {
-                    if (index < 0 || index >= _assets.length) return null;
-                    return widget.onLoadAsset?.call(_assets[index]);
-                  },
-                  onAddPhoto: widget.onSaveAsset == null || _busy
-                      ? null
-                      : (_) => _pickPhotos(),
-                  onRemovePhoto: _removePhoto,
-                  onPageChanged: (index) => _activePage = index,
-                ),
+                if (_assets.isNotEmpty || _old['layout'] != null)
+                  JournalScrapbookEditor(
+                    layout: _layout,
+                    onChanged: _syncContentFromLayout,
+                    loadPhoto: (index) async {
+                      if (index < 0 || index >= _assets.length) return null;
+                      return widget.onLoadAsset?.call(_assets[index]);
+                    },
+                    onAddPhoto: widget.onSaveAsset == null || _busy
+                        ? null
+                        : (_) => _pickPhotos(),
+                    onRemovePhoto: _removePhoto,
+                    onPageChanged: (index) => _activePage = index,
+                  ),
               ],
             ),
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          color: scheme.primary,
-          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+      bottomNavigationBar: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SafeArea(
+          top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (_error != null) ...[
+              if (_error != null)
                 Text(
                   _error!,
-                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: scheme.error),
                 ),
-                const SizedBox(height: 8),
-              ],
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: '添加照片',
-                    onPressed: widget.onSaveAsset == null || _busy
-                        ? null
-                        : () => _pickPhotos(),
-                    color: scheme.onPrimary,
-                    icon: const Icon(Icons.add_photo_alternate_outlined),
-                  ),
-                  IconButton(
-                    tooltip: '全屏画布',
-                    onPressed: _openFullscreenCanvas,
-                    color: scheme.onPrimary,
-                    icon: const Icon(Icons.fullscreen_rounded),
-                  ),
-                  if (widget.onLoadVersions != null)
+              SizedBox(
+                height: 44,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
                     IconButton(
-                      tooltip: '历史版本',
-                      onPressed: _showVersions,
-                      color: scheme.onPrimary,
-                      icon: const Icon(Icons.history_rounded),
+                      tooltip: '添加照片',
+                      onPressed: _busy || widget.onSaveAsset == null
+                          ? null
+                          : () => _pickPhotos(),
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
                     ),
-                  const Spacer(),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: scheme.onPrimary,
-                      foregroundColor: scheme.primary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
+                    PopupMenuButton<String>(
+                      tooltip: '心情',
+                      icon: const Icon(Icons.mood_outlined),
+                      onSelected: (v) {
+                        setState(() => _mood = v);
+                        _queueDraft();
+                      },
+                      itemBuilder: (_) => [
+                        for (final m in const {
+                          'happy': '开心',
+                          'calm': '平静',
+                          'fulfilled': '充实',
+                          'sad': '低落',
+                          'tired': '疲惫',
+                          'anxious': '焦虑',
+                        }.entries)
+                          CheckedPopupMenuItem(
+                            value: m.key,
+                            checked: _mood == m.key,
+                            child: Text(m.value),
+                          ),
+                      ],
                     ),
-                    icon: _busy
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.check_rounded, size: 18),
-                    label: Text(_busy ? '保存中' : '保存日记'),
-                  ),
-                ],
+                    PopupMenuButton<String>(
+                      tooltip: '天气',
+                      icon: const Icon(Icons.cloud_outlined),
+                      onSelected: (v) {
+                        setState(() => weather = v);
+                        _queueDraft();
+                      },
+                      itemBuilder: (_) => [
+                        for (final v in ['晴', '多云', '阴', '雨', '雪'])
+                          CheckedPopupMenuItem(
+                            value: v,
+                            checked: weather == v,
+                            child: Text(v),
+                          ),
+                      ],
+                    ),
+                    IconButton(
+                      tooltip: '收起键盘',
+                      onPressed: () => FocusScope.of(context).unfocus(),
+                      icon: const Icon(Icons.keyboard_hide_outlined),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

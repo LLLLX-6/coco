@@ -47,10 +47,15 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('随手收集'), findsOneWidget);
+    expect(find.textContaining('收集箱'), findsOneWidget);
+    final entry = find.textContaining('午餐的照片');
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('记为饮食'));
     expect(find.text('按文字整理'), findsOneWidget);
-    expect(find.text('加入手账'), findsOneWidget);
+    expect(find.text('归入今日日记'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

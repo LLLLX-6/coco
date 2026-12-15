@@ -17,3 +17,7 @@ final Stream<void> mobileAppUpdateEvents = html.window.onMessage
 void applyMobileAppUpdate() {
   html.window.postMessage('COCO_APPLY_UPDATE', html.window.location.origin);
 }
+
+void setMobileChrome(String mode) {
+  html.document.documentElement?.setAttribute('data-coco-theme', mode);
+}

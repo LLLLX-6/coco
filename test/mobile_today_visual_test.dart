@@ -66,7 +66,7 @@ void main() {
     await tester.tap(find.text('记下此刻想到的事…'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('快速收集'), findsOneWidget);
+    expect(find.text('快速记录'), findsOneWidget);
 
     expect(find.byType(TextField), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
@@ -95,7 +95,7 @@ void main() {
     });
 
     testWidgets('今日页 ${dark ? '深色' : '浅色'} 在小屏与大字下保持可读', (tester) async {
-      tester.view.physicalSize = Size(dark ? 320 : 390, 844);
+      tester.view.physicalSize = Size(dark ? 320 : 375, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -114,6 +114,21 @@ void main() {
           ).toUtc().toIso8601String(),
           'durationMinutes': 60,
           'location': '图书馆',
+          'repeat': 'once',
+          'isDone': false,
+        }),
+      );
+      await tester.runAsync(
+        () => store.upsert('schedule', {
+          'title': '数据结构',
+          'category': 'course',
+          'start': DateTime(
+            now.year,
+            now.month,
+            now.day + 1,
+            10,
+          ).toUtc().toIso8601String(),
+          'durationMinutes': 90,
           'repeat': 'once',
           'isDone': false,
         }),
@@ -183,24 +198,75 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pump(const Duration(milliseconds: 400));
       for (final tab in [
-        '日程',
-        'Coco',
-        '收集',
-        '今日',
-        '手账',
-        '周记',
-        '今日',
-        '健康',
-        '饮食',
+        'dock-1',
+        '3日',
+        'dock-5',
+        'dock-4',
+        '周报',
+        'dock-0',
+        'coco-action',
+        '快速记录',
       ]) {
-        final target = find.text(tab).last;
-        await tester.ensureVisible(target);
+        final target = tab.startsWith('dock') || tab == 'coco-action'
+            ? find.byKey(ValueKey(tab))
+            : find.text(tab).last;
         await tester.pump();
+        expect(target, findsOneWidget, reason: tab);
         await tester.tap(target);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.takeException(), isNull, reason: tab);
+        if (tab == '3日' && capture) {
+          await tester.runAsync(() async {
+            final boundary =
+                boundaryKey.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 2);
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            await File('build/ui-review/agenda-${dark ? 'dark' : 'light'}.png')
+                .writeAsBytes(bytes!.buffer.asUint8List());
+            image.dispose();
+          });
+        }
       }
+      await tester.tap(find.text('新建日程').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '离线录入测试');
+      await tester.tap(find.text('90m'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存').last);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pumpAndSettle();
+      final saved = await tester.runAsync(() => controller.records('schedule'));
+      expect(
+        saved!.any(
+          (r) =>
+              r['payload']['title'] == '离线录入测试' &&
+              r['payload']['durationMinutes'] == 90,
+        ),
+        isTrue,
+      );
+      await tester.longPress(find.byKey(const ValueKey('coco-action')));
+      await tester.pumpAndSettle();
+      expect(find.text('新建日程'), findsOneWidget);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomRight(find.text('保存').last).dy,
+        lessThanOrEqualTo(544),
+      );
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('健康').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('饮食').last);
+      await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(844, 390);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
