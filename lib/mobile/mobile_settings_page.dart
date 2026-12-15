@@ -7,6 +7,106 @@ import '../cloud/cloud_panel.dart';
 import '../ui/widgets/coco_mascot.dart';
 import 'mobile_sync_controller.dart';
 
+Future<bool> showPhoneAI(
+  BuildContext context,
+  MobileSyncController controller,
+) async {
+  final field = TextEditingController();
+  var busy = false;
+  String? error = controller.keyError;
+  final dialog = DialogRoute<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) {
+        Future<void> save(bool remove) async {
+          if (busy) return;
+          if (!remove && field.text.trim().isEmpty) {
+            update(() => error = '请输入 DeepSeek API Key');
+            return;
+          }
+          update(() {
+            busy = true;
+            error = null;
+          });
+          try {
+            await controller.configureAI(remove ? '' : field.text);
+            if (ctx.mounted) Navigator.pop(ctx, true);
+          } catch (e) {
+            if (ctx.mounted) {
+              update(() {
+                busy = false;
+                error = e is MobileApiException
+                    ? e.message
+                    : e is FormatException
+                    ? e.message
+                    : '钥匙串写入失败，请检查应用签名和设备锁定状态';
+              });
+            }
+          }
+        }
+
+        return PopScope(
+          canPop: !busy,
+          child: AlertDialog(
+            scrollable: true,
+            title: const Text('Coco AI'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('手机直连 DeepSeek Flash，按你的 API 账户用量计费。密钥仅保存在本机钥匙串。'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: field,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  obscureText: true,
+                  enabled: !busy,
+                  decoration: InputDecoration(
+                    labelText: controller.directAI
+                        ? '更换 API Key'
+                        : 'DeepSeek API Key',
+                    hintText: 'sk-…',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  '请求会包含近期日程、偏好、当天心情和天气，以及当前会话的最近消息。识图和润色时会发送你选择的照片或正文。',
+                ),
+                if (error != null)
+                  Text(
+                    error!,
+                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                  ),
+              ],
+            ),
+            actions: [
+              if (controller.directAI)
+                TextButton(
+                  onPressed: busy ? null : () => save(true),
+                  child: const Text('移除密钥'),
+                ),
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: busy ? null : () => save(false),
+                child: Text(busy ? '测试中…' : '测试并保存'),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+  final result = await Navigator.of(context).push(dialog);
+  await dialog.completed;
+  field.dispose();
+  return result == true;
+}
+
 class MobileSettingsPage extends StatefulWidget {
   const MobileSettingsPage({
     super.key,
@@ -108,10 +208,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       _show('每日蛋白质目标请输入 0–500 克');
       return;
     }
-    if (preferencesSyncId == null) {
-      _show('请先与电脑同步，再修改营养目标');
-      return;
-    }
+
     setState(() => saving = true);
     try {
       final records = await widget.controller.records('preferences');
@@ -119,12 +216,19 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       final payload = current is Map
           ? Map<String, dynamic>.from(current)
           : <String, dynamic>{};
-      await widget.controller.upsert('preferences', {
-        ...payload,
-        'dailyCaloriesTarget': calorieValue,
-        'dailyProteinTarget': proteinValue,
-        'proactiveAssistant': proactiveAssistant,
-      }, syncId: preferencesSyncId);
+      await widget.controller.upsert(
+        'preferences',
+        {
+          ...payload,
+          'dailyCaloriesTarget': calorieValue,
+          'dailyProteinTarget': proteinValue,
+          'proactiveAssistant': proactiveAssistant,
+        },
+        syncId:
+            preferencesSyncId ??
+            records.firstOrNull?['syncId']?.toString() ??
+            'phone-preferences',
+      );
       _show('目标已保存；离线修改会在恢复连接后同步');
     } catch (error) {
       _show('保存失败：$error');
@@ -134,10 +238,6 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
   }
 
   Future<void> _saveMemories(List<String> values) async {
-    if (preferencesSyncId == null) {
-      _show('请先与电脑完成首次同步，再设置 Coco 的记忆');
-      return;
-    }
     final normalized = AssistantMemory.normalize(values);
     try {
       final records = await widget.controller.records('preferences');
@@ -145,10 +245,14 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       final payload = existing is Map
           ? Map<String, dynamic>.from(existing)
           : <String, dynamic>{};
-      await widget.controller.upsert('preferences', {
-        ...payload,
-        'assistantMemories': normalized,
-      }, syncId: preferencesSyncId);
+      await widget.controller.upsert(
+        'preferences',
+        {...payload, 'assistantMemories': normalized},
+        syncId:
+            preferencesSyncId ??
+            records.firstOrNull?['syncId']?.toString() ??
+            'phone-preferences',
+      );
       if (mounted) setState(() => memories = normalized);
       _show('Coco 的记忆已保存；离线修改会在恢复连接后同步');
     } catch (error) {
@@ -197,7 +301,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
 
   Future<void> _forgetDevice() async {
     if (widget.controller.connection != MobileConnectionState.online) {
-      _show('请先连接电脑，再解除配对；这样才能同时停用同步、AI 和通知权限');
+      _show('请先连接电脑，再解除配对；这样才能同时停用直连同步和通知权限');
       return;
     }
     if (widget.controller.pending > 0) {
@@ -208,7 +312,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('解除这台手机的配对？'),
-        content: const Text('手机将不能继续同步或使用 Coco AI，重新连接需要在电脑上生成新的配对码。'),
+        content: const Text('手机将不能继续直接与电脑同步，重新连接需要在电脑上生成新的配对码。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -291,6 +395,22 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
             const SizedBox(height: 12),
             if (!kIsWeb) ...[
               _SettingsCard(
+                title: 'Coco AI',
+                child: ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (_, _) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('DeepSeek Flash'),
+                    subtitle: Text(
+                      widget.controller.directAI ? '已配置 · 手机直连' : '设置 API Key',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showPhoneAI(context, widget.controller),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              _SettingsCard(
                 title: '私人云同步',
                 child: ListenableBuilder(
                   listenable: widget.controller,
@@ -299,7 +419,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                         !widget.controller.cloud.enabled &&
                         widget.controller.connection ==
                             MobileConnectionState.syncing,
-                    child: CloudPanel(widget.controller.cloud),
+                    child: CloudPanel(widget.controller.cloud, canCreate: true),
                   ),
                 ),
               ),
@@ -440,12 +560,12 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
             ),
             const SizedBox(height: 12),
             _SettingsCard(
-              title: 'Coco AI',
+              title: 'Coco 的记忆',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Coco 只记住你主动写下的偏好，可随时修改或删除。使用 AI 时，这些偏好会发送给电脑配置的模型服务；日记正文不会自动加入。',
+                    'Coco 只记住你主动写下的偏好，可随时修改或删除。使用 AI 时，这些偏好会发送给模型服务；日记正文不会自动加入。',
                     style: TextStyle(
                       color: scheme.onSurfaceVariant,
                       height: 1.5,

@@ -370,6 +370,7 @@ class _MobileShellState extends State<MobileShell> {
             child: Text(entity == 'review' ? '关闭' : '查看日程'),
           ),
           if (!done &&
+              !widget.controller.cloud.enabled &&
               widget.controller.hasDesktop &&
               widget.controller.connection == MobileConnectionState.online)
             TextButton(
@@ -1729,6 +1730,7 @@ class _AssistantTabState extends State<_AssistantTab> {
     bool refresh = false,
   }) async {
     if (refresh &&
+        kIsWeb &&
         widget.controller.connection == MobileConnectionState.online) {
       await widget.controller.sync();
       if (widget.controller.connection != MobileConnectionState.online) {
@@ -1924,9 +1926,14 @@ class _AssistantTabState extends State<_AssistantTab> {
 
   void ask(String value) {
     if (busy) return;
-    if (!widget.controller.hasDesktop ||
-        widget.controller.connection != MobileConnectionState.online) {
-      _snack(context, '需要电脑在线才能使用 AI');
+    if (!widget.controller.canUseAI) {
+      if (kIsWeb) {
+        _snack(context, widget.controller.aiHint);
+      } else {
+        showPhoneAI(context, widget.controller).then((saved) {
+          if (mounted && saved) setState(() {});
+        });
+      }
       return;
     }
     input.text = value;
@@ -1981,7 +1988,7 @@ class _AssistantTabState extends State<_AssistantTab> {
       widget.controller.incomingProposal = null;
       if (!mounted) return;
       setState(() {
-        messages.add((user: false, text: '已完成 ${selected.length} 项操作，并同步到电脑。'));
+        messages.add((user: false, text: '已保存 ${selected.length} 项操作。'));
         proposal = null;
       });
       _scrollToBottom();
@@ -2209,20 +2216,18 @@ class _AssistantTabState extends State<_AssistantTab> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: TextField(
               controller: input,
-              enabled:
-                  !busy &&
-                  widget.controller.hasDesktop &&
-                  widget.controller.connection == MobileConnectionState.online,
+              enabled: !busy,
+              readOnly: !widget.controller.canUseAI,
+              onTap: widget.controller.canUseAI ? null : () => ask(''),
               minLines: 1,
               maxLines: tight ? 1 : 4,
               onSubmitted: (_) => send(),
               decoration: InputDecoration(
-                hintText:
-                    widget.controller.hasDesktop &&
-                        widget.controller.connection ==
-                            MobileConnectionState.online
+                hintText: widget.controller.canUseAI
                     ? '告诉 Coco 你想做什么…'
-                    : '需要电脑在线才能使用 AI',
+                    : kIsWeb
+                    ? widget.controller.aiHint
+                    : '点此配置 DeepSeek API Key',
                 filled: true,
                 fillColor: Theme.of(context).colorScheme.surface,
                 suffixIcon: busy
@@ -2231,7 +2236,9 @@ class _AssistantTabState extends State<_AssistantTab> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : IconButton(
-                        onPressed: send,
+                        onPressed: widget.controller.canUseAI
+                            ? send
+                            : () => ask(''),
                         tooltip: '发送',
                         icon: const Icon(Icons.arrow_upward_rounded),
                       ),
@@ -2534,6 +2541,7 @@ class _ReviewState extends State<_Review> {
                       final value = await widget.controller.askCoco(
                         '只提供200字以内本周行为复盘，分析高效时段并给下周建议，不创建操作。本周完成 $done/${week.length}，各项时间与状态 ${week.map((e) => "${e.start} ${e.isDone}").join('、')}',
                         sessionId: newAssistantConversationId(),
+                        writing: true,
                       );
                       if (mounted) setState(() => report = value.reply);
                     } catch (e) {
@@ -3011,7 +3019,7 @@ class _SyncSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 if (controller.cloud.enabled)
-                  CloudPanel(controller.cloud)
+                  CloudPanel(controller.cloud, canCreate: true)
                 else if (controller.localOnly)
                   FilledButton.icon(
                     onPressed: () {
@@ -3118,7 +3126,7 @@ class _PairingPageState extends State<_PairingPage> {
                   const Text(
                     kIsWeb
                         ? '请在 Windows Coco 的“设置 → 手机同步”中点击“配对新设备”，再用 iPhone 相机扫描二维码。'
-                        : '使用私人云请选「先在本机使用」，进入「更多 → 设置 → 私人云同步」。也可以粘贴电脑配对链接，或输入地址和配对码。',
+                        : '直连电脑时粘贴配对链接。使用坚果云和手机 AI 可直接进入本机使用。',
                     style: TextStyle(height: 1.55),
                   ),
                   const SizedBox(height: 20),
@@ -3963,8 +3971,10 @@ Future<bool> _addDiet(
     return false;
   }
   Map<String, dynamic> analysis = {};
-  if (controller.hasDesktop &&
-      controller.connection == MobileConnectionState.online) {
+  if (!controller.canUseAI && !kIsWeb) {
+    _snack(context, '配置 Coco AI 后可识图，本次可手动填写');
+  }
+  if (controller.canUseAI) {
     try {
       analysis = await controller.analyzeFood(bytes);
     } catch (error) {
@@ -4072,6 +4082,7 @@ Future<void> _openJournalEditor(
       builder: (_) => MobileJournalEditorPage(
         onAssist: (value) async => (await controller.askCoco(
           value,
+          writing: true,
           sessionId: newAssistantConversationId(),
         )).reply,
         record: record,

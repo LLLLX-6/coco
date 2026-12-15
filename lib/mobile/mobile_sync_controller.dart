@@ -9,6 +9,14 @@ import 'mobile_connectivity.dart';
 import 'mobile_local_store.dart';
 import 'mobile_pairing.dart';
 
+import '../cloud/cloud_vault.dart' show randomCode;
+
+import 'package:intl/intl.dart';
+
+import '../ai/timetable_models.dart';
+import 'schedule_view_model.dart';
+part 'mobile_ai.dart';
+
 enum MobileConnectionState {
   starting,
   pairedOffline,
@@ -43,6 +51,24 @@ class MobileApiException implements Exception {
 class MobileSyncController extends ChangeNotifier {
   MobileSyncController._(this.store, this._baseUrl) {
     cloud.addListener(_cloudChanged);
+  }
+
+  final _client = http.Client();
+  late _PhoneAI _ai = _PhoneAI(store, _client);
+  bool get directAI => _ai.configured;
+  String? get keyError => _ai.error;
+  bool get canUseAI =>
+      directAI ||
+      (kIsWeb && hasDesktop && connection == MobileConnectionState.online);
+  String get aiHint => kIsWeb ? '网页版需要连接电脑' : '请在设置 → Coco AI 配置 DeepSeek';
+  Future<void> configureAI(String key) async {
+    await _ai.configure(key);
+    if (!_disposed) notifyListeners();
+  }
+
+  @visibleForTesting
+  void testAI(http.Client client) {
+    _ai = _PhoneAI(store, client).._key = 'test';
   }
 
   late final cloud = CloudController(store);
@@ -119,7 +145,10 @@ class MobileSyncController extends ChangeNotifier {
         ? (configured.isNotEmpty ? configured : mobileBrowserUri.origin)
         : await store.serverOrigin ?? '';
     final controller = MobileSyncController._(store, base);
-    if (!kIsWeb) await controller.cloud.restore();
+    if (!kIsWeb) {
+      await controller._ai.restore();
+      await controller.cloud.restore();
+    }
     await controller.initialize();
     return controller;
   }
@@ -147,7 +176,7 @@ class MobileSyncController extends ChangeNotifier {
         pairingSecret != null &&
         pairingSecret.isNotEmpty) {
       await pair(pairingSecret);
-    } else if (token == null && !kIsWeb && await store.localOnly) {
+    } else if (token == null && !kIsWeb) {
       await useLocalMode();
     } else if (token == null || (!kIsWeb && baseUrl.isEmpty)) {
       connection = MobileConnectionState.unpaired;
@@ -171,6 +200,7 @@ class MobileSyncController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _client.close();
     cloud.dispose();
     _timer?.cancel();
     super.dispose();
@@ -392,7 +422,11 @@ class MobileSyncController extends ChangeNotifier {
   Future<Uint8List?> asset(String hash) async {
     final cached = await store.assetBytes(hash);
     if (cached != null) return cached;
-    if (!hasDesktop || connection != MobileConnectionState.online) return null;
+    if (cloud.enabled ||
+        !hasDesktop ||
+        connection != MobileConnectionState.online) {
+      return null;
+    }
     try {
       final response = await http
           .get(
@@ -415,7 +449,13 @@ class MobileSyncController extends ChangeNotifier {
   Future<MobileAgentProposal> askCoco(
     String message, {
     required String sessionId,
+    bool writing = false,
   }) async {
+    if (!kIsWeb) {
+      final result = await _ai.ask(message, sessionId, writing: writing);
+      if (!writing) await _changed();
+      return result;
+    }
     if (!hasDesktop || connection != MobileConnectionState.online) {
       throw StateError('需要电脑在线才能使用 Coco AI');
     }
@@ -435,7 +475,20 @@ class MobileSyncController extends ChangeNotifier {
     );
   }
 
+  Future<void> _changed() async {
+    pending = await store.pendingCount();
+    if (!_disposed) {
+      notifyListeners();
+      _afterEdit();
+    }
+  }
+
   Future<void> confirmProposal(String proposalId, Iterable<int> indexes) async {
+    if (proposalId.startsWith('phone-')) {
+      await _ai.confirm(proposalId, indexes);
+      await _changed();
+      return;
+    }
     await _post('/api/v1/assistant/proposals/$proposalId/confirm', {
       'actionIndexes': indexes.toList(),
     });
@@ -516,8 +569,9 @@ class MobileSyncController extends ChangeNotifier {
   Future<String?> get shortcutToken => store.token;
 
   Future<Map<String, dynamic>> analyzeFood(Uint8List bytes) async {
+    if (!kIsWeb) return _ai.image(bytes, timetable: false);
     if (!hasDesktop || connection != MobileConnectionState.online) {
-      throw StateError('需要电脑在线才能识别饮食照片');
+      throw StateError('网页版需要连接电脑');
     }
     final response = await http
         .post(
@@ -536,8 +590,9 @@ class MobileSyncController extends ChangeNotifier {
     Uint8List bytes,
     String mime,
   ) async {
+    if (!kIsWeb) return _ai.image(bytes, timetable: true);
     if (!hasDesktop || connection != MobileConnectionState.online) {
-      throw StateError('需要电脑在线才能识别课程表');
+      throw StateError('网页版需要连接电脑');
     }
     final response = await http
         .post(

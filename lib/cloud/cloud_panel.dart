@@ -113,7 +113,7 @@ class CloudPanel extends StatelessWidget {
                               }),
                       ),
                     Text(
-                      create ? '请先把密钥保存在密码管理器中。其他设备需要它来解密，丢失后无法找回。' : '在坚果云网页版「账户信息 → 安全选项」生成第三方应用密码。使用电脑端创建的同一把 Coco 密钥。',
+                      create ? '请先把密钥保存在密码管理器中。其他设备需要它来解密，丢失后无法找回。' : '在坚果云网页版「账户信息 → 安全选项」生成第三方应用密码。使用首次创建私人云时保存的 Coco 密钥。',
                     ),
                     const SizedBox(height: 16),
                     TextField(

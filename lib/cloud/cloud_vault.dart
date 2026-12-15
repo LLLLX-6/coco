@@ -129,7 +129,7 @@ class CloudVault {
     }
     final listing = await _request('PROPFIND', '', allow: const {404});
     if (listing.statusCode == 404) {
-      throw const CloudFailure('找不到 CocoSync-v1，请先在电脑上创建私人云');
+      throw const CloudFailure('找不到 CocoSync-v1，请核对账号，首次使用请勾选创建私人云');
     }
     if (listing.statusCode != 207) throw const CloudFailure('无法读取坚果云目录');
     final xml = XmlDocument.parse(utf8.decode(listing.bodyBytes));

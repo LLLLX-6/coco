@@ -48,8 +48,9 @@ void main() {
       final store = await open();
       final controller = MobileSyncController.forTesting(store, baseUrl: '');
       await controller.initialize();
-      expect(controller.connection, MobileConnectionState.unpaired);
-      await controller.useLocalMode();
+      expect(controller.connection, MobileConnectionState.pairedOffline);
+      expect(controller.localOnly, isTrue);
+      expect(controller.hasDesktop, isFalse);
       final bytes = Uint8List.fromList([1, 2, 3, 4, 255]);
       final hash = await controller.saveAsset(bytes);
       await controller.upsert('journal', {

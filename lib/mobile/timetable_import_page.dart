@@ -247,7 +247,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
           ),
           const SizedBox(height: 8),
           Text(
-            '需要电脑在线。照片会发送至电脑配置的视觉模型服务，API Key 不会发送到手机。',
+            '仅发送选中的课表照片给视觉模型。请在保存前核对日期与节次。',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           if (error != null)

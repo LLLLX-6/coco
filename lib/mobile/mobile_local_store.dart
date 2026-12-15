@@ -12,6 +12,13 @@ import '../cloud/cloud_vault.dart';
 import 'mobile_database_io.dart'
     if (dart.library.js_interop) 'mobile_database_web.dart';
 
+typedef AssistantRow = ({
+  String entity,
+  String? id,
+  Map<String, dynamic>? expected,
+  Map<String, dynamic> payload,
+});
+
 class MobilePendingItem {
   const MobilePendingItem({
     required this.kind,
@@ -211,6 +218,35 @@ class MobileLocalStore implements CloudReplica {
     return snapshots
         .map((item) => Map<String, dynamic>.from(item.value))
         .toList();
+  }
+
+  Future<void> saveAssistantRows(List<AssistantRow> rows) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      for (final row in rows) {
+        final id = row.id ?? _randomId();
+        final record = _records.record('${row.entity}:$id');
+        if (row.expected != null) {
+          final old = await record.get(txn);
+          if (jsonEncode(old?['payload']) != jsonEncode(row.expected)) {
+            throw StateError('日程已修改，请重新排期');
+          }
+        }
+        final data = {
+          'entity': row.entity,
+          'syncId': id,
+          'payload': row.payload,
+        };
+        await record.put(txn, {...data, 'localUpdatedAt': now});
+        final mutationId = _randomId();
+        await _mutations.record(mutationId).put(txn, {
+          ...data,
+          'mutationId': mutationId,
+          'op': 'upsert',
+          'createdAt': now,
+        });
+      }
+    });
   }
 
   Future<void> upsert(

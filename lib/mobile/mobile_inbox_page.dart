@@ -258,7 +258,7 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
     if (hash == null || hash.isEmpty) return;
     final bytes = await widget.controller.asset(hash);
     if (!mounted) return;
-    if (bytes == null) return _message('照片尚未缓存，连接电脑后重试');
+    if (bytes == null) return _message('照片尚未缓存，同步后重试');
     try {
       final capturedAt =
           DateTime.tryParse('${payload['createdAt']}')?.toLocal() ??
@@ -543,7 +543,7 @@ class _InboxImageState extends State<_InboxImage> {
           )
         : const Padding(
             padding: EdgeInsets.only(bottom: 6),
-            child: Text('照片暂未缓存，连接电脑后可查看'),
+            child: Text('照片暂未缓存，同步后可查看'),
           ),
   );
 }
