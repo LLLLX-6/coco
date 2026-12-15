@@ -1,3 +1,5 @@
+import '../ui/widgets/polished_widgets.dart';
+
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -221,7 +223,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
     appBar: AppBar(title: const Text('识别课程表')),
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         children: [
           Text('从照片整理到日程', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 8),
@@ -277,7 +279,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text('提醒：$warning'),
               ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: busy ? null : _import,
               child: const Text('检查并导入所选课程'),
@@ -302,13 +304,13 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
       decoration: InputDecoration(labelText: label, hintText: hint),
     );
     return Card(
-      margin: const EdgeInsets.only(top: 14),
+      margin: const EdgeInsets.only(top: 12),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CheckboxListTile(
+            ThingsTile(
               contentPadding: EdgeInsets.zero,
               title: Text('课程 ${index + 1}'),
               value: draft.selected,
@@ -340,7 +342,7 @@ class _TimetableImportPageState extends State<TimetableImportPage> {
                     hint: '08:00',
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: field(
                     '结束时间',

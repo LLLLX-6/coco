@@ -2,6 +2,12 @@
 
 适用于只有 Windows 的个人用户。此目录是独立 Flutter 应用工程，目标为 iOS 15 及以上的真机。编译结果为未签名的 Coco-unsigned.ipa，安装前需要另行签名。云端编译不需要提供 Apple ID、证书、电脑的配对码或 DeepSeek 密钥。
 
+## 私人云同步
+
+1. 先在电脑打开「设置 → 手机同步 → 私人云同步 → 连接坚果云」，勾选「首次使用，创建私人云」。在坚果云网页「账户信息 → 安全选项」生成第三方应用密码。保存 Coco 随机生成的同步密钥，随后点「创建并同步」。
+2. 等电脑显示首次同步成功。iPhone 首次打开选择「先在本机使用」，再进「更多 → 设置 → 私人云同步」。用相同账号、手机专用应用密码和电脑上的 Coco 密钥连接。请保管好密钥，重新安装或换设备时需要使用。
+3. 私人云通过坚果云的 CocoSync-v1 目录交换加密记录和照片。请保留该目录以及其中所有设备文件。两端打开时自动检查更新，亦可点击「立即同步」。设备断开后保留本机与云端数据。需要撤销设备访问时在坚果云删除对应的应用密码。
+
 ## 推荐使用 GitHub Actions
 
 1. 将压缩包完整解压到一个空文件夹。打开后应直接看到 pubspec.yaml、ios、lib、.github 和本说明。
@@ -21,7 +27,7 @@
 - 安装前请用自己信任的签名方式在本地为设备签名。请勿把密码、令牌、证书或配对二维码提交至仓库。保留原有手机版，确认新应用数据完整后再决定是否移除。
 - 首次可选「先在本机使用」。手机数据保存在应用的本地目录，卸载可能丢失未同步内容。独立应用不能直接读取 Safari 或主屏幕网页版的本地缓存。请先在旧版把待同步项目传到电脑。
 - 同步时，在 Windows Coco 的「设置 → 手机同步」中配对新设备。手机点同步状态 → 连接电脑，粘贴电脑给出的完整配对链接，或填可访问的 HTTPS 地址与 8 位配对码。确认主机地址后会补传本机待同步记录。仅连接自己的电脑。
-- 如果电脑地址仅在 Tailscale 内可达，同步时仍需连入该网络。本机记录可以离线使用。AI、识图和跨设备同步仍由电脑提供，云端编译服务只负责生成应用。原网页的 Web Push 不能移植为原生推送，本版保留前台到期提醒。
+- 如果电脑地址仅在 Tailscale 内可达，同步时仍需连入该网络。本机记录可以离线使用。AI、识图和直连同步由电脑提供，私人云同步可独立工作，云端编译服务只负责生成应用。原网页的 Web Push 不能移植为原生推送，本版保留前台到期提醒。
 - 若运行失败，请在对应任务中打开第一个失败步骤，保留报错附近的日志。分享前请遮住账号、私人地址与凭据。
 
 [Flutter iOS 构建](https://docs.flutter.dev/deployment/ios) · [手动触发 GitHub Actions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [下载制品](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) · [GitHub Actions 用量](https://docs.github.com/en/billing/concepts/product-billing/github-actions) · [Codemagic 配置](https://docs.codemagic.io/yaml-quick-start/first-signed-build/)

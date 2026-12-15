@@ -296,16 +296,16 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
           return RefreshIndicator(
             onRefresh: widget.controller.sync,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 40),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
               children: [
                 PageTitle(
                   '随手收集',
                   detail: '待整理 ${pending.length}  ·  已整理 ${done.length}',
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(15),
+                    padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -322,7 +322,7 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(8),
                               child: Image.memory(
                                 _photo!,
                                 height: 96,
@@ -357,7 +357,7 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 23),
+                const SizedBox(height: 24),
                 Text(
                   '待整理 ${pending.length}',
                   style: Theme.of(context).textTheme.titleMedium,
@@ -387,9 +387,9 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
     final processed = payload['processed'] == true;
     final date = DateTime.tryParse('${payload['createdAt']}')?.toLocal();
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 5),
+      margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+        padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -397,10 +397,10 @@ class _MobileInboxPageState extends State<MobileInboxPage> {
               _InboxImage(controller: widget.controller, hash: hash),
             if (text.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 7),
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(text),
               ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 4),
             Text(
               date == null ? '' : DateFormat('M月d日 HH:mm').format(date),
               style: Theme.of(context).textTheme.bodySmall,
@@ -486,7 +486,7 @@ class _InboxImageState extends State<_InboxImage> {
     future: _bytes,
     builder: (context, snapshot) => snapshot.hasData
         ? ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
             child: Image.memory(snapshot.data!, height: 136, fit: BoxFit.cover),
           )
         : const Padding(

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../cloud/cloud_controller.dart';
 import 'mobile_connectivity.dart';
 import 'mobile_local_store.dart';
 import 'mobile_pairing.dart';
@@ -40,7 +41,52 @@ class MobileApiException implements Exception {
 }
 
 class MobileSyncController extends ChangeNotifier {
-  MobileSyncController._(this.store, this._baseUrl);
+  MobileSyncController._(this.store, this._baseUrl) {
+    cloud.addListener(_cloudChanged);
+  }
+
+  late final cloud = CloudController(store);
+  bool get hasDesktop => !localOnly && baseUrl.isNotEmpty;
+  bool _wasCloud = false;
+  bool _disposed = false;
+
+  void _cloudChanged() {
+    if (cloud.enabled) {
+      _wasCloud = true;
+      error = cloud.error;
+      syncPhase = cloud.busy
+          ? '正在同步私人云'
+          : error == null
+          ? '私人云已同步'
+          : '私人云同步中断';
+      connection = cloud.busy
+          ? MobileConnectionState.syncing
+          : error == null
+          ? MobileConnectionState.online
+          : MobileConnectionState.pairedOffline;
+      if (!cloud.busy) unawaited(_refreshCloudCounts());
+    } else if (_wasCloud) {
+      _wasCloud = false;
+      connection = MobileConnectionState.pairedOffline;
+      syncPhase = '已断开私人云';
+      error = null;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _refreshCloudCounts() async {
+    pending = await store.pendingCount();
+    lastSyncAt = await store.lastSyncAt;
+    if (!_disposed) notifyListeners();
+  }
+
+  void _afterEdit() {
+    if (cloud.enabled) {
+      cloud.schedule();
+    } else {
+      unawaited(sync());
+    }
+  }
 
   @visibleForTesting
   factory MobileSyncController.forTesting(
@@ -73,6 +119,7 @@ class MobileSyncController extends ChangeNotifier {
         ? (configured.isNotEmpty ? configured : mobileBrowserUri.origin)
         : await store.serverOrigin ?? '';
     final controller = MobileSyncController._(store, base);
+    if (!kIsWeb) await controller.cloud.restore();
     await controller.initialize();
     return controller;
   }
@@ -92,7 +139,13 @@ class MobileSyncController extends ChangeNotifier {
         (fragment.startsWith('proposal=')
             ? fragment.substring('proposal='.length)
             : null);
-    if (token == null && pairingSecret != null && pairingSecret.isNotEmpty) {
+    if (cloud.enabled) {
+      localOnly = token == null;
+      connection = MobileConnectionState.pairedOffline;
+      unawaited(cloud.sync());
+    } else if (token == null &&
+        pairingSecret != null &&
+        pairingSecret.isNotEmpty) {
       await pair(pairingSecret);
     } else if (token == null && !kIsWeb && await store.localOnly) {
       await useLocalMode();
@@ -110,11 +163,15 @@ class MobileSyncController extends ChangeNotifier {
         await loadProposal(proposalId);
       }
     }
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => sync());
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!cloud.enabled) unawaited(sync());
+    });
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    cloud.dispose();
     _timer?.cancel();
     super.dispose();
   }
@@ -188,6 +245,8 @@ class MobileSyncController extends ChangeNotifier {
   }
 
   Future<void> sync() async {
+    if (cloud.enabled) return cloud.sync();
+    if (cloud.busy) return;
     if (_busy) {
       _syncAgain = true;
       // Callers opening a history view must not read the cache before the
@@ -195,7 +254,11 @@ class MobileSyncController extends ChangeNotifier {
       await _syncCompleted?.future;
       return;
     }
-    if (localOnly || baseUrl.isEmpty || await store.token == null) return;
+    if (localOnly ||
+        baseUrl.isEmpty ||
+        connection == MobileConnectionState.unpaired) {
+      return;
+    }
     _busy = true;
     _syncCompleted = Completer<void>();
     connection = MobileConnectionState.syncing;
@@ -204,6 +267,10 @@ class MobileSyncController extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
+      if (await store.token == null) {
+        connection = MobileConnectionState.pairedOffline;
+        return;
+      }
       final health = await _get('/api/v1/health');
       if (((health['version'] as num?)?.toInt() ?? 0) < 2) {
         throw StateError('电脑端 Coco 需要从托盘彻底退出并重启；手机手账修改已保留，重启后再同步');
@@ -299,14 +366,14 @@ class MobileSyncController extends ChangeNotifier {
     }
     pending = await store.pendingCount();
     notifyListeners();
-    unawaited(sync());
+    _afterEdit();
   }
 
   Future<void> delete(String entity, String syncId) async {
     await store.delete(entity, syncId);
     pending = await store.pendingCount();
     notifyListeners();
-    unawaited(sync());
+    _afterEdit();
   }
 
   Future<String> saveAsset(Uint8List bytes) async {
@@ -325,7 +392,7 @@ class MobileSyncController extends ChangeNotifier {
   Future<Uint8List?> asset(String hash) async {
     final cached = await store.assetBytes(hash);
     if (cached != null) return cached;
-    if (connection != MobileConnectionState.online) return null;
+    if (!hasDesktop || connection != MobileConnectionState.online) return null;
     try {
       final response = await http
           .get(
@@ -349,7 +416,7 @@ class MobileSyncController extends ChangeNotifier {
     String message, {
     required String sessionId,
   }) async {
-    if (connection != MobileConnectionState.online) {
+    if (!hasDesktop || connection != MobileConnectionState.online) {
       throw StateError('需要电脑在线才能使用 Coco AI');
     }
     final response = await _post('/api/v1/assistant/propose', {
@@ -449,7 +516,7 @@ class MobileSyncController extends ChangeNotifier {
   Future<String?> get shortcutToken => store.token;
 
   Future<Map<String, dynamic>> analyzeFood(Uint8List bytes) async {
-    if (connection != MobileConnectionState.online) {
+    if (!hasDesktop || connection != MobileConnectionState.online) {
       throw StateError('需要电脑在线才能识别饮食照片');
     }
     final response = await http
@@ -469,7 +536,7 @@ class MobileSyncController extends ChangeNotifier {
     Uint8List bytes,
     String mime,
   ) async {
-    if (connection != MobileConnectionState.online) {
+    if (!hasDesktop || connection != MobileConnectionState.online) {
       throw StateError('需要电脑在线才能识别课程表');
     }
     final response = await http
@@ -486,7 +553,7 @@ class MobileSyncController extends ChangeNotifier {
     await store.upsertManySchedules(payloads);
     pending = await store.pendingCount();
     notifyListeners();
-    unawaited(sync());
+    _afterEdit();
   }
 
   Future<void> forgetDevice() async {

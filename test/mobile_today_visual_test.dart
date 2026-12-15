@@ -1,3 +1,5 @@
+import 'package:coco/ui/widgets/polished_widgets.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -170,7 +172,7 @@ void main() {
           image.dispose();
         });
       }
-      await tester.tap(find.byType(Checkbox).first);
+      await tester.tap(find.byType(ThingsCheckbox).first);
       for (var i = 0; i < 3; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)),

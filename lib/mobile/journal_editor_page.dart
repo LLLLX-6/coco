@@ -421,7 +421,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
             ),
             body: SafeArea(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
                 child: JournalScrapbookEditor(
                   layout: _layout,
                   onChanged: _syncContentFromLayout,
@@ -538,7 +538,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
       appBar: AppBar(
         title: Text(widget.record == null ? '新手账' : '编辑手账'),
         shape: Border(
-          bottom: BorderSide(color: scheme.outlineVariant, width: .7),
+          bottom: BorderSide(color: scheme.outlineVariant, width: 1),
         ),
         actions: [
           TextButton(
@@ -554,7 +554,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
                 Padding(
@@ -571,7 +571,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
                           letterSpacing: 1.5,
                         ),
                       ),
-                      const SizedBox(height: 7),
+                      const SizedBox(height: 6),
                       Text(
                         '留住今天的小片段',
                         style: Theme.of(context).textTheme.headlineSmall
@@ -588,7 +588,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 20),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -724,7 +724,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
         top: false,
         child: Container(
           color: scheme.primary,
-          padding: const EdgeInsets.fromLTRB(12, 7, 10, 7),
+          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -767,7 +767,7 @@ class _MobileJournalEditorPageState extends State<MobileJournalEditorPage> {
                       foregroundColor: scheme.primary,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
-                        vertical: 11,
+                        vertical: 12,
                       ),
                     ),
                     icon: _busy

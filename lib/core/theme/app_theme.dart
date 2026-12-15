@@ -1,3 +1,5 @@
+import 'app_strokes.dart';
+
 import 'package:flutter/material.dart';
 
 /// Colors sampled from Coco's navy swimsuit, champagne hair, blue-grey eyes
@@ -11,17 +13,17 @@ abstract final class CocoColors {
   static const blonde = Color(0xFFE9CD82);
   static const blondeSoft = Color(0xFFF7EBC7);
   static const cream = Color(0xFFFFFFFF);
-  static const canvas = Color(0xFFF2F6FA);
+  static const canvas = Color(0xFFF7F9FC);
   static const peach = Color(0xFFF4D2BD);
   static const coral = Color(0xFFD98770);
   static const ink = Color(0xFF182638);
   static const inkMuted = Color(0xFF50657B);
-  static const hairline = Color(0xFFE5EAF0);
+  static const hairline = Color(0x12000000);
 
-  static const night = Color(0xFF0C1725);
-  static const nightSurface = Color(0xFF132236);
-  static const nightRaised = Color(0xFF192B42);
-  static const nightHairline = Color(0xFF2A405A);
+  static const night = Color(0xFF101116);
+  static const nightSurface = Color(0xFF191B22);
+  static const nightRaised = Color(0xFF23252E);
+  static const nightHairline = Color(0x1AFFFFFF);
 }
 
 /// Coco's restrained, native-feeling visual system.
@@ -37,14 +39,14 @@ class AppTheme {
     final scheme = base.colorScheme.copyWith(
       primary: dark ? null : const Color(0xff164b7a),
       primaryContainer: dark ? null : const Color(0xffebf3ff),
-      outlineVariant: dark ? null : const Color(0xffe2e8f0),
+      outlineVariant: base.colorScheme.frame,
     );
     final line = BorderSide(color: scheme.outlineVariant);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(8),
     );
     final panel = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(12),
       side: line,
     );
     TextStyle style(double size, [FontWeight weight = FontWeight.w400]) =>
@@ -108,8 +110,12 @@ class AppTheme {
           : const Color(0xfff7f9fc),
       textTheme: text,
       primaryTextTheme: text,
-      dividerColor: line.color,
-      dividerTheme: DividerThemeData(color: line.color, space: 1, thickness: 1),
+      dividerColor: scheme.hairline,
+      dividerTheme: DividerThemeData(
+        color: scheme.hairline,
+        space: 1,
+        thickness: 1,
+      ),
       cardTheme: CardThemeData(
         color: scheme.surface,
         shape: panel,
@@ -126,13 +132,11 @@ class AppTheme {
         fillColor: scheme.surface,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
-          vertical: 11,
+          vertical: 12,
         ),
         border: border,
         enabledBorder: border,
-        focusedBorder: border.copyWith(
-          borderSide: BorderSide(color: scheme.primary),
-        ),
+        focusedBorder: FocusOutline(scheme.primary),
       ),
       filledButtonTheme: FilledButtonThemeData(style: button),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -148,7 +152,9 @@ class AppTheme {
         titleTextStyle: style(14),
         subtitleTextStyle: style(12).copyWith(color: scheme.onSurfaceVariant),
       ),
-      chipTheme: base.chipTheme.copyWith(shape: shape, labelStyle: style(13)),
+      chipTheme: base.chipTheme.copyWith(
+        labelStyle: style(11.5, FontWeight.w600),
+      ),
       appBarTheme: base.appBarTheme.copyWith(titleTextStyle: heading),
     );
   }
@@ -183,7 +189,7 @@ class AppTheme {
       surface: isDark ? CocoColors.nightSurface : CocoColors.cream,
       surfaceContainerLowest: isDark ? CocoColors.night : Colors.white,
       surfaceContainerLow: isDark
-          ? const Color(0xFF101D2D)
+          ? const Color(0xFF15161C)
           : const Color(0xFFF8FAFC),
       surfaceContainer: isDark
           ? CocoColors.nightSurface
@@ -192,7 +198,7 @@ class AppTheme {
           ? CocoColors.nightRaised
           : const Color(0xFFEBF0F6),
       surfaceContainerHighest: isDark
-          ? const Color(0xFF21344C)
+          ? const Color(0xFF292C36)
           : const Color(0xFFE4EBF3),
       onSurface: isDark ? const Color(0xFFF2F4F7) : CocoColors.ink,
       onSurfaceVariant: isDark ? const Color(0xFFBAC7D8) : CocoColors.inkMuted,
@@ -207,6 +213,16 @@ class AppTheme {
 
     return ThemeData(
       useMaterial3: true,
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 3,
+        shadowColor: Colors.black12,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: scheme.frame),
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
       splashFactory: NoSplash.splashFactory,
       visualDensity: VisualDensity.standard,
       brightness: brightness,
@@ -261,14 +277,14 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         shadowColor: CocoColors.navy.withValues(alpha: 0.08),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide.none,
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: scheme.frame),
         ),
         margin: EdgeInsets.zero,
       ),
       dividerTheme: DividerThemeData(
-        color: scheme.outlineVariant.withValues(alpha: 0.8),
-        thickness: 0.7,
+        color: scheme.hairline,
+        thickness: 1,
         space: 1,
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -277,29 +293,24 @@ class AppTheme {
         labelStyle: TextStyle(color: scheme.onSurfaceVariant),
         hintStyle: TextStyle(color: scheme.outline),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: scheme.outlineVariant),
         ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
-          borderSide: BorderSide(color: scheme.primary, width: 1.25),
-        ),
+        focusedBorder: FocusOutline(scheme.primary),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 15,
-          vertical: 14,
+          horizontal: 16,
+          vertical: 12,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           textStyle: baseText.labelLarge?.copyWith(
             fontFamily: 'Segoe UI',
             fontWeight: FontWeight.w600,
@@ -310,25 +321,19 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: scheme.primary,
           side: BorderSide(color: scheme.outlineVariant),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: scheme.primary,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -339,10 +344,13 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       dialogTheme: DialogThemeData(
-        elevation: 18,
+        elevation: 6,
         surfaceTintColor: Colors.transparent,
         shadowColor: CocoColors.navy.withValues(alpha: .18),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: scheme.frame),
+          borderRadius: BorderRadius.circular(12),
+        ),
         backgroundColor: scheme.surface,
       ),
       bottomSheetTheme: BottomSheetThemeData(
@@ -351,7 +359,7 @@ class AppTheme {
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -365,7 +373,7 @@ class AppTheme {
             ? const Color(0xFF294A70)
             : scheme.primaryContainer,
         indicatorShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(8),
         ),
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
@@ -399,9 +407,9 @@ class AppTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        showCheckmark: true,
-        side: BorderSide(color: scheme.outlineVariant),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        showCheckmark: false,
+        side: BorderSide(color: scheme.primary.withValues(alpha: .22)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
         backgroundColor: scheme.surface,
         selectedColor: isDark
             ? const Color(0xFF294A70)
@@ -428,7 +436,7 @@ class AppTheme {
       ),
       listTileTheme: ListTileThemeData(
         iconColor: scheme.primary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: scheme.primary,
@@ -439,7 +447,7 @@ class AppTheme {
         behavior: SnackBarBehavior.floating,
         backgroundColor: CocoColors.navyDeep,
         contentTextStyle: const TextStyle(color: Colors.white),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
     );
   }

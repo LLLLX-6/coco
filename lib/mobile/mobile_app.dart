@@ -1,3 +1,6 @@
+import '../ui/widgets/polished_widgets.dart';
+import '../core/theme/app_strokes.dart';
+
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
@@ -9,6 +12,7 @@ import 'package:intl/intl.dart';
 import '../ai/assistant_conversation_sheet.dart';
 import '../ai/assistant_conversations.dart';
 import '../core/theme/app_theme.dart';
+import '../cloud/cloud_panel.dart';
 import '../ui/widgets/coast.dart';
 import '../ui/widgets/coco_mascot.dart';
 import 'journal_editor_page.dart';
@@ -215,7 +219,11 @@ class _MobileShellState extends State<MobileShell> {
       if (!wasAlreadyOffline &&
           (previous == MobileConnectionState.online ||
               previous == MobileConnectionState.syncing)) {
-        _showConnectionFeedback('电脑暂时离线，修改会先保存在手机');
+        _showConnectionFeedback(
+          widget.controller.cloud.enabled
+              ? '私人云暂时离线，修改会先保存在手机'
+              : '电脑暂时离线，修改会先保存在手机',
+        );
       }
     } else if (current == MobileConnectionState.online &&
         _wasOfflineSinceLastOnline) {
@@ -346,6 +354,7 @@ class _MobileShellState extends State<MobileShell> {
             child: Text(entity == 'review' ? '关闭' : '查看日程'),
           ),
           if (!done &&
+              widget.controller.hasDesktop &&
               widget.controller.connection == MobileConnectionState.online)
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, 'snooze'),
@@ -577,7 +586,7 @@ class MobileUpdateBanner extends StatelessWidget {
       child: Container(
         width: double.infinity,
         margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        padding: const EdgeInsets.fromLTRB(15, 13, 12, 7),
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 6),
         decoration: BoxDecoration(
           color: scheme.surfaceContainer,
           borderRadius: BorderRadius.circular(16),
@@ -593,7 +602,7 @@ class MobileUpdateBanner extends StatelessWidget {
                   color: scheme.primary,
                   size: 20,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -801,7 +810,7 @@ class _MobileNotificationsSheetState extends State<_MobileNotificationsSheet> {
     final quietEnd = status?['quietEnd']?.toString();
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -813,38 +822,38 @@ class _MobileNotificationsSheetState extends State<_MobileNotificationsSheet> {
                 registered ? '这台手机已开启锁屏提醒。' : '开启后，日程与复习到期时 Coco 会发送锁屏提醒。',
                 style: TextStyle(color: scheme.onSurfaceVariant),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Text(
                 '电脑须保持在线。锁屏上是否显示预览，也受 iPhone 系统通知设置影响。',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               if (needsUpgrade) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(
                   '这台手机已开启旧版通知。点“更新通知”后才能显示事项内容。',
                   style: TextStyle(color: scheme.primary),
                 ),
               ],
               if (!mobilePushInstalled) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 const Text('请先将 Coco 添加到 iPhone 主屏幕，并从主屏幕图标打开。'),
               ] else if (!mobilePushSupported) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 const Text('当前 iOS 或浏览器不支持主屏幕网页通知（需 iOS 16.4 或更新版本）。'),
               ],
               if (status?['error'] != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(
                   '${status!['error']}',
                   style: TextStyle(color: scheme.error),
                 ),
               ],
               if (message != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(message!, style: TextStyle(color: scheme.primary)),
               ],
               if (registered) ...[
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 Text('锁屏显示内容', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
                 Wrap(
@@ -868,7 +877,7 @@ class _MobileNotificationsSheetState extends State<_MobileNotificationsSheet> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 7),
+                const SizedBox(height: 6),
                 Text(
                   '默认隐藏详情。仅发送日程或复习标题，不发送日记及 AI 对话。',
                   style: Theme.of(context).textTheme.bodySmall,
@@ -909,7 +918,7 @@ class _MobileNotificationsSheetState extends State<_MobileNotificationsSheet> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -969,23 +978,18 @@ class _CocoBottomNavigation extends StatelessWidget {
     const pageIndexes = [0, 1, 2, 5, -1];
     final selected = index == 3 || index == 4 ? 4 : pageIndexes.indexOf(index);
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: Theme.of(context).brightness == Brightness.dark
-          ? CocoColors.nightSurface
-          : Colors.white,
-      child: SafeArea(
-        top: false,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 64),
-          padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(
-                color: Theme.of(context).colorScheme.outlineVariant,
-                width: .7,
-              ),
-            ),
+            color: scheme.surface,
+            boxShadow: scheme.ambient,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: scheme.frame),
           ),
+          padding: const EdgeInsets.all(4),
           child: Row(
             children: [
               for (var i = 0; i < items.length; i++)
@@ -1004,19 +1008,19 @@ class _CocoBottomNavigation extends StatelessWidget {
                         children: [
                           AnimatedContainer(
                             duration: const Duration(milliseconds: 180),
-                            width: 46,
+                            width: 48,
                             height: 32,
                             decoration: BoxDecoration(
                               color: i == selected
-                                  ? scheme.primary
+                                  ? scheme.primary.withValues(alpha: .10)
                                   : Colors.transparent,
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(9),
                             ),
                             child: Icon(
-                              i == selected ? items[i].$2 : items[i].$1,
-                              size: 22,
+                              items[i].$1,
+                              size: 17,
                               color: i == selected
-                                  ? scheme.onPrimary
+                                  ? scheme.primary
                                   : scheme.onSurfaceVariant,
                             ),
                           ),
@@ -1024,7 +1028,7 @@ class _CocoBottomNavigation extends StatelessWidget {
                           Text(
                             items[i].$3,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: i == selected
                                   ? FontWeight.w700
                                   : FontWeight.w500,
@@ -1133,7 +1137,7 @@ class MobileTodayPage extends StatelessWidget {
         onRefresh: controller.sync,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 26),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
             DayCover(
               date: '${now.month}月${now.day}日  ${_weekdayLabel(now.weekday)}',
@@ -1145,7 +1149,7 @@ class MobileTodayPage extends StatelessWidget {
                   ? () => _editSchedule(context, controller)
                   : onOpenSchedule,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Card(
               clipBehavior: Clip.antiAlias,
               child: Row(
@@ -1156,7 +1160,7 @@ class MobileTodayPage extends StatelessWidget {
                       child: InkWell(
                         onTap: item.$3,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
                           child: Column(
                             children: [
                               Badge.count(
@@ -1169,7 +1173,7 @@ class MobileTodayPage extends StatelessWidget {
                                   size: 23,
                                 ),
                               ),
-                              const SizedBox(height: 5),
+                              const SizedBox(height: 4),
                               Text(
                                 item.$2,
                                 style: TextStyle(
@@ -1186,7 +1190,7 @@ class MobileTodayPage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
@@ -1204,7 +1208,7 @@ class MobileTodayPage extends StatelessWidget {
             ),
             if (upcoming.isEmpty)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   schedules.isEmpty
                       ? '今天还没有安排'
@@ -1233,7 +1237,7 @@ class MobileTodayPage extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             _TodayCapture(onTap: () => capture(), onPhoto: () => capture(true)),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             Card(
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -1293,7 +1297,7 @@ class _TodayScheduleRow extends StatelessWidget {
         isRecurringOccurrence: item.isRecurring,
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
+        padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
         child: Row(
           children: [
             SizedBox(
@@ -1318,7 +1322,7 @@ class _TodayScheduleRow extends StatelessWidget {
             Container(
               width: 3,
               height: 36,
-              margin: const EdgeInsets.symmetric(horizontal: 10),
+              margin: const EdgeInsets.symmetric(horizontal: 8),
               decoration: BoxDecoration(
                 color: running
                     ? const Color(0xff299781)
@@ -1358,9 +1362,9 @@ class _TodayScheduleRow extends StatelessWidget {
                 ],
               ),
             ),
-            Checkbox(
+            ThingsCheckbox(
               semanticLabel: '完成 $title',
-              shape: const CircleBorder(),
+
               value: item.isDone,
               onChanged: (_) async {
                 try {
@@ -1398,9 +1402,9 @@ class _TodayCapture extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const SizedBox(width: 15),
+          const SizedBox(width: 16),
           Icon(Icons.edit_outlined, color: scheme.secondary, size: 20),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: InkWell(
               onTap: onTap,
@@ -1421,7 +1425,7 @@ class _TodayCapture extends StatelessWidget {
             icon: const Icon(Icons.camera_alt_outlined),
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 9),
+            padding: const EdgeInsets.only(right: 8),
             child: IconButton.filled(
               tooltip: '快速收集',
               onPressed: onTap,
@@ -1528,7 +1532,7 @@ class _QuickCaptureSheetState extends State<_QuickCaptureSheet> {
                 '先记下来，稍后再整理到日程、饮食或手账。',
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               TextField(
                 controller: _text,
                 autofocus: !widget.startWithPhoto,
@@ -1550,7 +1554,7 @@ class _QuickCaptureSheetState extends State<_QuickCaptureSheet> {
                         fit: BoxFit.cover,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     const Expanded(child: Text('已添加照片')),
                     IconButton(
                       tooltip: '移除照片',
@@ -1670,7 +1674,7 @@ class _ScheduleTabState extends State<_ScheduleTab> {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 16),
+                padding: const EdgeInsets.only(top: 8, bottom: 16),
                 child: PageTitle(
                   '日程',
                   detail: history ? '历史记录' : '${selectedItems.length} 项安排',
@@ -1699,7 +1703,7 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                 selected: history ? 1 : 0,
                 onChanged: (value) => setState(() => history = value == 1),
               ),
-              const SizedBox(height: 15),
+              const SizedBox(height: 16),
               if (history) ...[
                 TextField(
                   onChanged: (value) => setState(() => historyQuery = value),
@@ -1733,7 +1737,7 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 if (filteredPast.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 80),
@@ -1757,7 +1761,7 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                   onPickDate: () => _pickScheduleDate(context),
                 ),
                 if (overdue.isNotEmpty) ...[
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 20),
                   InkWell(
                     onTap: () =>
                         setState(() => overdueExpanded = !overdueExpanded),
@@ -1924,7 +1928,7 @@ class MobileScheduleWeekStrip extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 7),
+        const SizedBox(height: 6),
         Row(
           children: [
             IconButton(
@@ -1947,7 +1951,7 @@ class MobileScheduleWeekStrip extends StatelessWidget {
                             weekStart.day + i,
                           ),
                         ),
-                        borderRadius: BorderRadius.circular(11),
+                        borderRadius: BorderRadius.circular(8),
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           decoration: BoxDecoration(
@@ -1962,7 +1966,7 @@ class MobileScheduleWeekStrip extends StatelessWidget {
                                 )
                                 ? scheme.primary
                                 : Colors.transparent,
-                            borderRadius: BorderRadius.circular(11),
+                            borderRadius: BorderRadius.circular(8),
                           ),
                           child: Column(
                             children: [
@@ -2303,7 +2307,7 @@ class _AssistantTabState extends State<_AssistantTab> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(18, 0, 14, 4),
+          padding: EdgeInsets.fromLTRB(16, 0, 12, 4),
           child: Row(
             children: [
               Expanded(
@@ -2348,7 +2352,7 @@ class _AssistantTabState extends State<_AssistantTab> {
                 )
               : ListView(
                   controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                   children: [
                     if (hiddenCount > 0)
                       Center(
@@ -2363,7 +2367,7 @@ class _AssistantTabState extends State<_AssistantTab> {
                     if (proposal != null && proposal!.actions.isNotEmpty)
                       Container(
                         margin: const EdgeInsets.only(top: 8),
-                        padding: const EdgeInsets.fromLTRB(14, 15, 14, 12),
+                        padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
                         decoration: BoxDecoration(
                           color: Theme.of(context).colorScheme.surface,
                           border: Border.all(
@@ -2378,9 +2382,9 @@ class _AssistantTabState extends State<_AssistantTab> {
                               '请确认这些安排',
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
-                            const SizedBox(height: 5),
+                            const SizedBox(height: 4),
                             for (var i = 0; i < proposal!.actions.length; i++)
-                              CheckboxListTile(
+                              ThingsTile(
                                 dense: true,
                                 visualDensity: VisualDensity.compact,
                                 contentPadding: EdgeInsets.zero,
@@ -2455,20 +2459,23 @@ class _AssistantTabState extends State<_AssistantTab> {
               controller: input,
               enabled:
                   !busy &&
+                  widget.controller.hasDesktop &&
                   widget.controller.connection == MobileConnectionState.online,
               minLines: 1,
               maxLines: 4,
               onSubmitted: (_) => send(),
               decoration: InputDecoration(
                 hintText:
-                    widget.controller.connection == MobileConnectionState.online
+                    widget.controller.hasDesktop &&
+                        widget.controller.connection ==
+                            MobileConnectionState.online
                     ? '告诉 Coco 你想做什么…'
                     : '需要电脑在线才能使用 AI',
                 filled: true,
                 fillColor: Theme.of(context).colorScheme.surface,
                 suffixIcon: busy
                     ? const Padding(
-                        padding: EdgeInsets.all(13),
+                        padding: EdgeInsets.all(12),
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : IconButton(
@@ -2548,7 +2555,7 @@ class _FitnessTabState extends State<_FitnessTab> {
                       )
                     else
                       SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(18, 10, 18, 92),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 92),
                         sliver: SliverList.builder(
                           itemCount: records.length,
                           itemBuilder: (_, i) => Card(
@@ -2620,7 +2627,7 @@ class _JournalTabState extends State<_JournalTab> {
                   '${_payload(b)['date']}'.compareTo('${_payload(a)['date']}'),
             );
       final heading = Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
         child: Column(
           children: [
             PageTitle('手账', detail: '共 ${records.length} 篇'),
@@ -2786,86 +2793,90 @@ class _ScheduleTile extends StatelessWidget {
     final done = occurrence?.isDone ?? p['isDone'] == true;
     final start =
         occurrence?.start ?? DateTime.tryParse('${p['start']}')?.toLocal();
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        contentPadding: const EdgeInsets.fromLTRB(12, 4, 2, 4),
-        onTap: editable
-            ? () => _editSchedule(
-                context,
-                controller,
-                record: source,
-                isRecurringOccurrence: occurrence?.isRecurring == true,
-              )
-            : null,
-        leading: SizedBox(
-          width: 44,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  start == null ? '--:--' : DateFormat('HH:mm').format(start),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                if (showDate)
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: CalendarEventBlock(
+        color: done
+            ? Theme.of(context).colorScheme.outline
+            : Theme.of(context).colorScheme.primary,
+        child: ListTile(
+          contentPadding: const EdgeInsets.fromLTRB(4, 4, 0, 4),
+          onTap: editable
+              ? () => _editSchedule(
+                  context,
+                  controller,
+                  record: source,
+                  isRecurringOccurrence: occurrence?.isRecurring == true,
+                )
+              : null,
+          leading: SizedBox(
+            width: 44,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    start == null ? '' : '${start.month}/${start.day}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                    start == null ? '--:--' : DateFormat('HH:mm').format(start),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-              ],
-            ),
-          ),
-        ),
-        title: Text(
-          p['title']?.toString() ?? '日程',
-          style: TextStyle(
-            decoration: done ? TextDecoration.lineThrough : null,
-          ),
-        ),
-        subtitle: Text(
-          '${p['durationMinutes'] ?? 60} 分钟${occurrence?.isRecurring == true ? ' · 重复' : ''}${(p['location'] ?? '').toString().isEmpty ? '' : ' · ${p['location']}'}',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Checkbox(
-              value: done,
-              shape: const CircleBorder(),
-              onChanged: (_) => controller.upsert(
-                'schedule',
-                occurrence == null
-                    ? {...p, 'isDone': !done}
-                    : toggleOccurrencePayload(occurrence!),
-                syncId: source['syncId'].toString(),
-              ),
-            ),
-            if (editable && occurrence?.isRecurring != true)
-              PopupMenuButton<String>(
-                tooltip: '更多操作',
-                icon: const Icon(Icons.more_horiz_rounded, size: 20),
-                onSelected: (value) {
-                  if (value == 'tomorrow') {
-                    _moveScheduleToTomorrow(context, controller, source);
-                  } else if (value == 'edit') {
-                    _editSchedule(context, controller, record: source);
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'tomorrow', child: Text('移到明天')),
-                  PopupMenuItem(value: 'edit', child: Text('编辑详情')),
+                  if (showDate)
+                    Text(
+                      start == null ? '' : '${start.month}/${start.day}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                 ],
               ),
-          ],
+            ),
+          ),
+          title: Text(
+            p['title']?.toString() ?? '日程',
+            style: TextStyle(
+              decoration: done ? TextDecoration.lineThrough : null,
+            ),
+          ),
+          subtitle: Text(
+            '${p['durationMinutes'] ?? 60} 分钟${occurrence?.isRecurring == true ? ' · 重复' : ''}${(p['location'] ?? '').toString().isEmpty ? '' : ' · ${p['location']}'}',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ThingsCheckbox(
+                value: done,
+
+                onChanged: (_) => controller.upsert(
+                  'schedule',
+                  occurrence == null
+                      ? {...p, 'isDone': !done}
+                      : toggleOccurrencePayload(occurrence!),
+                  syncId: source['syncId'].toString(),
+                ),
+              ),
+              if (editable && occurrence?.isRecurring != true)
+                PopupMenuButton<String>(
+                  tooltip: '更多操作',
+                  icon: const Icon(Icons.more_horiz_rounded, size: 20),
+                  onSelected: (value) {
+                    if (value == 'tomorrow') {
+                      _moveScheduleToTomorrow(context, controller, source);
+                    } else if (value == 'edit') {
+                      _editSchedule(context, controller, record: source);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'tomorrow', child: Text('移到明天')),
+                    PopupMenuItem(value: 'edit', child: Text('编辑详情')),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -2998,9 +3009,9 @@ class _NutritionSummary extends StatelessWidget {
     final calorieTarget = _int(p['dailyCaloriesTarget'], 2000);
     final proteinTarget = _double(p['dailyProteinTarget'], 100);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 15),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(16),
@@ -3015,7 +3026,7 @@ class _NutritionSummary extends StatelessWidget {
               value: '$calories / $calorieTarget kcal',
               progress: calorieTarget == 0 ? 0 : calories / calorieTarget,
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 16),
             _Progress(
               label: '蛋白质',
               value:
@@ -3049,25 +3060,13 @@ class _ConnectionButton extends StatelessWidget {
     final color = online && controller.pending == 0
         ? const Color(0xFF548476)
         : scheme.onSurfaceVariant;
-    return TextButton.icon(
+    return TextButton(
       onPressed: onTap,
       style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 5),
+        padding: EdgeInsets.zero,
         minimumSize: const Size(0, 40),
       ),
-      icon: Container(
-        width: 7,
-        height: 7,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      ),
-      label: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
+      child: StatusTag(label, color),
     );
   }
 }
@@ -3084,14 +3083,18 @@ class _SyncSheet extends StatelessWidget {
       final last = DateTime.tryParse(controller.lastSyncAt ?? '')?.toLocal();
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  online ? '已连接到 Coco' : '离线使用中',
+                  controller.cloud.enabled
+                      ? '私人云同步'
+                      : online
+                      ? '已连接到 Coco'
+                      : '离线使用中',
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
@@ -3128,7 +3131,7 @@ class _SyncSheet extends StatelessWidget {
                           '待上传 · ${items.length} 项',
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 4),
                         for (final item in items.take(8))
                           ListTile(
                             dense: true,
@@ -3151,8 +3154,10 @@ class _SyncSheet extends StatelessWidget {
                     );
                   },
                 ),
-                const SizedBox(height: 18),
-                if (controller.localOnly)
+                const SizedBox(height: 16),
+                if (controller.cloud.enabled)
+                  CloudPanel(controller.cloud)
+                else if (controller.localOnly)
                   FilledButton.icon(
                     onPressed: () {
                       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -3248,7 +3253,7 @@ class _PairingPageState extends State<_PairingPage> {
                   const Center(
                     child: CocoMascot(mood: MascotMood.greeting, size: 104),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   Text(
                     kIsWeb ? '等待与电脑配对' : '欢迎使用 Coco',
                     style: Theme.of(context).textTheme.headlineSmall,
@@ -3258,7 +3263,7 @@ class _PairingPageState extends State<_PairingPage> {
                   const Text(
                     kIsWeb
                         ? '请在 Windows Coco 的“设置 → 手机同步”中点击“配对新设备”，再用 iPhone 相机扫描二维码。'
-                        : '在电脑端的「设置 → 手机同步」中选择「配对新设备」。粘贴完整配对链接，或输入访问地址和 8 位配对码。',
+                        : '使用私人云请选「先在本机使用」，进入「更多 → 设置 → 私人云同步」。也可以粘贴电脑配对链接，或输入地址和配对码。',
                     style: TextStyle(height: 1.55),
                   ),
                   const SizedBox(height: 20),
@@ -3275,7 +3280,7 @@ class _PairingPageState extends State<_PairingPage> {
                         prefixIcon: Icon(Icons.link_rounded),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                   ],
                   TextField(
                     controller: code,
@@ -3292,7 +3297,7 @@ class _PairingPageState extends State<_PairingPage> {
                     onSubmitted: (_) => _pairCode(),
                   ),
                   if (error != null) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Text(
                       error,
                       style: TextStyle(
@@ -3370,7 +3375,7 @@ class _PageHeading extends StatelessWidget {
   const _PageHeading({
     required this.title,
     required this.subtitle,
-    this.padding = const EdgeInsets.fromLTRB(20, 22, 20, 20),
+    this.padding = const EdgeInsets.fromLTRB(20, 20, 20, 20),
   });
 
   final String title;
@@ -3392,7 +3397,7 @@ class _PageHeading extends StatelessWidget {
             letterSpacing: -.8,
           ),
         ),
-        const SizedBox(height: 7),
+        const SizedBox(height: 6),
         Text(
           subtitle,
           style: TextStyle(
@@ -3467,7 +3472,7 @@ class _TextTabs extends StatelessWidget {
                   minimumSize: const Size(0, 40),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
-                    vertical: 9,
+                    vertical: 8,
                   ),
                   backgroundColor: i == selected
                       ? Theme.of(context).colorScheme.surface
@@ -3573,7 +3578,7 @@ class _JournalCover extends StatelessWidget {
                                           .onSurface,
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
+                                  const SizedBox(height: 4),
                                   Text(
                                     date == null
                                         ? '日常'
@@ -3593,7 +3598,7 @@ class _JournalCover extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 9),
+            const SizedBox(height: 8),
             Text(
               p['title']?.toString().isNotEmpty == true
                   ? p['title'].toString()
@@ -3660,7 +3665,7 @@ class _AssistantEmpty extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(
     child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(28, 12, 28, 24),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -3672,7 +3677,7 @@ class _AssistantEmpty extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineSmall
                 ?.copyWith(fontSize: 24, fontWeight: FontWeight.w600),
           ),
-          const SizedBox(height: 9),
+          const SizedBox(height: 8),
           Text(
             '选择一句开头，编辑后发送。',
             textAlign: TextAlign.center,
@@ -3681,7 +3686,7 @@ class _AssistantEmpty extends StatelessWidget {
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 24),
           for (final prompt in const [
             '帮我整理今天剩下的安排',
             '根据最近的训练给我一点建议',
@@ -3719,13 +3724,13 @@ class _ChatBubble extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 15),
+    padding: const EdgeInsets.only(bottom: 16),
     child: user
         ? Align(
             alignment: Alignment.centerRight,
             child: Container(
               constraints: const BoxConstraints(maxWidth: 300),
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.primaryContainer,
                 borderRadius: const BorderRadius.only(
@@ -3749,13 +3754,9 @@ class _ChatBubble extends StatelessWidget {
             children: [
               const Padding(
                 padding: EdgeInsets.only(top: 1),
-                child: CocoMascot(
-                  mood: MascotMood.idle,
-                  size: 35,
-                  float: false,
-                ),
+                child: CocoPortrait(size: 36),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -3779,7 +3780,7 @@ class _EmptyCard extends StatelessWidget {
     child: Column(
       children: [
         Icon(icon, size: 34, color: Theme.of(context).colorScheme.outline),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Text(
           text,
           style: TextStyle(
@@ -3869,12 +3870,12 @@ Future<void> _editSchedule(
                 autofocus: true,
                 decoration: const InputDecoration(labelText: '标题'),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               TextField(
                 controller: location,
                 decoration: const InputDecoration(labelText: '地点（可选）'),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('时间'),
@@ -3909,7 +3910,7 @@ Future<void> _editSchedule(
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: '时长（分钟）'),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: repeat,
                 decoration: const InputDecoration(labelText: '重复'),
@@ -3920,7 +3921,7 @@ Future<void> _editSchedule(
                 ],
                 onChanged: (value) => setLocal(() => repeat = value ?? 'once'),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: reminder,
                 decoration: const InputDecoration(labelText: '提醒'),
@@ -4063,7 +4064,7 @@ Future<void> _addWorkout(
             autofocus: true,
             decoration: const InputDecoration(labelText: '训练名称'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           TextField(
             controller: duration,
             keyboardType: TextInputType.number,
@@ -4111,7 +4112,7 @@ Future<void> _addPlan(
             controller: title,
             decoration: const InputDecoration(labelText: '名称'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           TextField(
             controller: goal,
             decoration: const InputDecoration(labelText: '目标'),
@@ -4166,7 +4167,8 @@ Future<bool> _addDiet(
     return false;
   }
   Map<String, dynamic> analysis = {};
-  if (controller.connection == MobileConnectionState.online) {
+  if (controller.hasDesktop &&
+      controller.connection == MobileConnectionState.online) {
     try {
       analysis = await controller.analyzeFood(bytes);
     } catch (error) {
@@ -4214,7 +4216,7 @@ Future<bool> _addDiet(
             controller: foods,
             decoration: const InputDecoration(labelText: '食物，用顿号分隔'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           TextField(
             controller: calories,
             keyboardType: TextInputType.number,
@@ -4222,7 +4224,7 @@ Future<bool> _addDiet(
           ),
           if (analysis['note'] != null)
             Padding(
-              padding: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.only(top: 8),
               child: Text(
                 '${analysis['note']}',
                 style: const TextStyle(fontSize: 11.5),
@@ -4306,35 +4308,6 @@ ThemeData _mobileTheme(ThemeData base) {
       backgroundColor: dark ? CocoColors.night : CocoColors.canvas,
       surfaceTintColor: Colors.transparent,
     ),
-    cardTheme: base.cardTheme.copyWith(
-      elevation: 0,
-      color: scheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide.none,
-      ),
-    ),
-    floatingActionButtonTheme: base.floatingActionButtonTheme.copyWith(
-      elevation: 2,
-      highlightElevation: 3,
-      shape: const CircleBorder(),
-    ),
-    inputDecorationTheme: base.inputDecorationTheme.copyWith(
-      fillColor: scheme.surface,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: scheme.outlineVariant),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: scheme.outlineVariant),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: scheme.primary, width: 1.2),
-      ),
-    ),
-    dividerTheme: base.dividerTheme.copyWith(space: 1, thickness: .7),
     bottomSheetTheme: base.bottomSheetTheme.copyWith(
       backgroundColor: scheme.surface,
     ),

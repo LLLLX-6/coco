@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../ai/assistant_memory.dart';
+import '../cloud/cloud_panel.dart';
 import '../ui/widgets/coco_mascot.dart';
 import 'mobile_sync_controller.dart';
 
@@ -38,10 +39,18 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
   void initState() {
     super.initState();
     _load();
+    widget.controller.cloud.addListener(_onCloudChanged);
+  }
+
+  void _onCloudChanged() {
+    if (!mounted || widget.controller.cloud.busy) return;
+    setState(() {});
+    if (preferencesSyncId == null) _load();
   }
 
   @override
   void dispose() {
+    widget.controller.cloud.removeListener(_onCloudChanged);
     calories.dispose();
     protein.dispose();
     super.dispose();
@@ -279,10 +288,29 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            if (!kIsWeb) ...[
+              _SettingsCard(
+                title: '私人云同步',
+                child: ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (context, _) => IgnorePointer(
+                    ignoring:
+                        !widget.controller.cloud.enabled &&
+                        widget.controller.connection ==
+                            MobileConnectionState.syncing,
+                    child: CloudPanel(widget.controller.cloud),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             AnimatedBuilder(
               animation: widget.controller,
               builder: (context, _) {
+                if (widget.controller.cloud.enabled) {
+                  return const SizedBox.shrink();
+                }
                 final online =
                     widget.controller.connection ==
                     MobileConnectionState.online;
@@ -301,13 +329,13 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                             ? '电脑已连接'
                             : '离线使用中',
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 4),
                       Text(
                         '上次同步：${last == null ? '尚未同步' : DateFormat('M月d日 HH:mm').format(last)} · 待上传 ${widget.controller.pending} 项',
                         style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
                       if (widget.controller.error != null) ...[
-                        const SizedBox(height: 7),
+                        const SizedBox(height: 6),
                         Text(
                           widget.controller.error!,
                           style: TextStyle(color: scheme.error),
@@ -352,7 +380,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                 );
               },
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             if (kIsWeb)
               _SettingsCard(
                 title: '提醒',
@@ -365,7 +393,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                   onTap: widget.onOpenNotifications,
                 ),
               ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             _SettingsCard(
               title: '营养目标',
               child: Column(
@@ -410,7 +438,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             _SettingsCard(
               title: 'Coco AI',
               child: Column(
@@ -447,7 +475,8 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
               ),
             ),
             const SizedBox(height: 16),
-            if (!widget.controller.localOnly)
+            if (!widget.controller.localOnly &&
+                !widget.controller.cloud.enabled)
               TextButton.icon(
                 onPressed: _forgetDevice,
                 icon: const Icon(Icons.link_off_rounded),
@@ -473,10 +502,10 @@ class _SettingsCard extends StatelessWidget {
       color: scheme.surface,
       shape: RoundedRectangleBorder(
         side: BorderSide(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 15, 16, 17),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

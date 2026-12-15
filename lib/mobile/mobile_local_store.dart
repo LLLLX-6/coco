@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:sembast/blob.dart';
 import 'package:sembast/sembast.dart';
 
+import '../cloud/cloud_sync.dart';
+import '../cloud/cloud_vault.dart';
 import 'mobile_database_io.dart'
     if (dart.library.js_interop) 'mobile_database_web.dart';
 
@@ -22,7 +24,7 @@ class MobilePendingItem {
   final String detail;
 }
 
-class MobileLocalStore {
+class MobileLocalStore implements CloudReplica {
   MobileLocalStore._(this.db);
 
   MobileLocalStore.forTesting(this.db);
@@ -40,6 +42,80 @@ class MobileLocalStore {
     final db = await openMobileDatabase();
     return MobileLocalStore._(db);
   }
+
+  @override
+  Future<CloudSnapshot> snapshot(String vaultId) => db.transaction((txn) async {
+    final records = await _records.find(txn);
+    final mutations = await _mutations.find(txn);
+    final rows = <String, CloudMap>{
+      for (final record in records) record.key: CloudMap.from(record.value),
+    };
+    for (final mutation in mutations) {
+      final key = rowKey(mutation.value);
+      if (!rows.containsKey(key) && mutation.value['op'] == 'delete') {
+        rows[key] = CloudMap.from(mutation.value);
+      }
+    }
+    final baseline = await _meta.record('cloud:$vaultId').get(txn);
+    return CloudSnapshot(
+      rows,
+      Map<String, String>.from(baseline as Map? ?? {}),
+      pending: mutations.map((e) => rowKey(e.value)).toSet(),
+      receipts: mutations.map((e) => e.key).toList(),
+    );
+  });
+
+  @override
+  Future<Uint8List?> photo(String hash) => assetBytes(hash);
+
+  @override
+  Future<void> cachePhoto(String hash, Uint8List bytes) async {
+    if (!await cacheRemoteAsset(hash, bytes)) {
+      throw const CloudFailure('图片校验失败');
+    }
+  }
+
+  @override
+  Future<void> commit(
+    String vaultId,
+    CloudSnapshot before,
+    CloudRows incoming,
+    Map<String, String> baseline,
+    Set<String> uploaded,
+  ) => db.transaction((txn) async {
+    final accepted = before.receipts.toSet();
+    final pending = await _mutations.find(txn);
+    final newer = <String>{};
+    for (final item in pending) {
+      if (accepted.contains(item.key)) {
+        await _mutations.record(item.key).delete(txn);
+      } else {
+        newer.add(rowKey(item.value));
+      }
+    }
+    for (final entry in incoming.entries) {
+      if (newer.contains(entry.key)) continue;
+      final row = entry.value;
+      if (row['op'] == 'delete') {
+        await _records.record(entry.key).delete(txn);
+      } else {
+        await _records.record(entry.key).put(txn, {
+          'syncId': row['syncId'],
+          'entity': row['entity'],
+          'payload': row['payload'],
+        });
+      }
+    }
+    for (final hash in uploaded) {
+      final ref = _assets.record(hash);
+      final current = await ref.get(txn);
+      if (current != null) await ref.put(txn, {...current, 'uploaded': true});
+    }
+    await _meta.record('cloud:$vaultId').put(txn, baseline);
+    await _meta
+        .record('lastSyncAt')
+        .put(txn, DateTime.now().toUtc().toIso8601String());
+  });
 
   Future<String?> get serverOrigin async =>
       (await _meta.record('serverOrigin').get(db)) as String?;
